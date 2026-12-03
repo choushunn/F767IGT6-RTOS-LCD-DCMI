@@ -126,7 +126,7 @@ static uint32_t s_lastSeq = 0U;
 static uint32_t s_lastStatSeq = 0U;
 static uint32_t s_statTick = 0U;
 static uint32_t s_lastResyncTick = 0U;
-static uint32_t s_lastPubTick = 0U;
+static volatile uint32_t s_lastPubTick = 0U;
 
 static uint32_t cam_fb_addr(uint8_t fb)
 {
@@ -940,17 +940,21 @@ void AppCamera_PollFrame(void)
 {
   uint32_t packet;
   uint32_t now;
+  uint32_t last_pub_tick;
 
   if ((s_camReady == 0U) || (s_streaming == 0U))
   {
     return;
   }
 
+  /* 先读取中断发布的时间，再读取当前时间，避免中断在两次读取之间
+   * 更新为更晚的值，使无符号差值回绕成超时。 */
+  last_pub_tick = s_lastPubTick;
   now = HAL_GetTick();
 
   /* 兜底看门狗：长时间没有新帧说明采集通路已经停死
    * （DMA 流被硬件关闭 / DCMI 不再产生帧结束中断），直接请求重排 */
-  if ((uint32_t)(now - s_lastPubTick) >= CAM_FRAME_TIMEOUT_MS)
+  if ((uint32_t)(now - last_pub_tick) >= CAM_FRAME_TIMEOUT_MS)
   {
     s_resyncReq = 1U;
   }
