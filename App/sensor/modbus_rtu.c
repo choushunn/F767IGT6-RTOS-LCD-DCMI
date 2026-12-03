@@ -1,7 +1,7 @@
 #include "modbus_rtu.h"
 #include "FreeRTOS.h"
 #include "rs485_port.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 #include "task.h"
 
 static MbSlot_t *s_slots = 0;
@@ -72,7 +72,7 @@ static void Mb_Finish(MbSlot_t *s, int8_t res)
      * n>0 表示总线上有数据但站号/功能码/长度/CRC 不匹配 */
     if (res != MB_RES_OK)
     {
-        AppUart_Printf("[mb] a%u res=%d n=%u: %s\r\n",
+        AppLog_Printf("[mb] a%u res=%d n=%u: %s\r\n",
                        (unsigned)s->addr, (int)res, (unsigned)s->rx_len,
                        Mb_Hex(s->resp, s->rx_len));
     }
@@ -192,7 +192,7 @@ void Mb_Poll(void)
 
         s_diag_tick = now;
         RS485_GetDiag(&d);
-        AppUart_Printf("[485] rx=%lu fe=%lu oe=%lu ne=%lu tx=%lu/%lu\r\n",
+        AppLog_Printf("[485] rx=%lu fe=%lu oe=%lu ne=%lu tx=%lu/%lu\r\n",
                        (unsigned long)d.rx_total,
                        (unsigned long)d.err_fe,
                        (unsigned long)d.err_ore,
@@ -201,7 +201,7 @@ void Mb_Poll(void)
                        (unsigned long)d.tx_fail);
         for (i = 0U; (i < s_num) && (i < MB_DIAG_SLOTS); i++)
         {
-            AppUart_Printf("[mb] a%u tx=%lu rx=%lu res=%d on=%u\r\n",
+            AppLog_Printf("[mb] a%u tx=%lu rx=%lu res=%d on=%u\r\n",
                            (unsigned)s_slots[i].addr,
                            (unsigned long)s_diag_tx[i],
                            (unsigned long)s_diag_rx[i],
@@ -304,7 +304,7 @@ void Mb_ProbeSweep(void)
                 RS485_ClearRx();
                 if (RS485_Send(req, sizeof(req)) != 0)
                 {
-                    AppUart_Printf("[p] pol%u a%u f%u SEND FAIL\r\n",
+                    AppLog_Printf("[p] pol%u a%u f%u SEND FAIL\r\n",
                                    (unsigned)pol, (unsigned)addr, (unsigned)func);
                     continue;
                 }
@@ -316,7 +316,7 @@ void Mb_ProbeSweep(void)
                     n = RS485_ReadRx(&resp[len], (uint16_t)(sizeof(resp) - len));
                     if (n > 0U) { len = (uint16_t)(len + n); }
                 }
-                AppUart_Printf("[p] pol%u a%u f%u n=%u %s\r\n",
+                AppLog_Printf("[p] pol%u a%u f%u n=%u %s\r\n",
                                (unsigned)pol, (unsigned)addr, (unsigned)func,
                                (unsigned)len, Mb_Hex(resp, len));
                 if ((len > 0U) && (found == 0U))
@@ -330,7 +330,7 @@ void Mb_ProbeSweep(void)
 
     /* 锁定能收到数据的极性，后续正常轮询直接使用 */
     RS485_SetTxPolarity(hit_pol);
-    AppUart_Printf("[p] verdict found=%u usepol=%u\r\n",
+    AppLog_Printf("[p] verdict found=%u usepol=%u\r\n",
                    (unsigned)found, (unsigned)hit_pol);
 }
 
@@ -454,7 +454,7 @@ int Mb_WriteSingle(uint8_t addr, uint16_t reg, uint16_t value)
     /* 0x06 应答是请求的回显(8 字节) */
     if (rx_len != 8U)
     {
-        AppUart_Printf("[mb] wr06 a%u r=%u FAIL n=%u\r\n",
+        AppLog_Printf("[mb] wr06 a%u r=%u FAIL n=%u\r\n",
                        (unsigned)addr, (unsigned)reg, (unsigned)rx_len);
         return -1;
     }
@@ -463,7 +463,7 @@ int Mb_WriteSingle(uint8_t addr, uint16_t reg, uint16_t value)
         (resp[6] != (uint8_t)(resp_crc & 0xFFU)) ||
         (resp[7] != (uint8_t)(resp_crc >> 8)))
     {
-        AppUart_Printf("[mb] wr06 a%u r=%u CRC/FRAME err\r\n",
+        AppLog_Printf("[mb] wr06 a%u r=%u CRC/FRAME err\r\n",
                        (unsigned)addr, (unsigned)reg);
         return -2;
     }
@@ -521,7 +521,7 @@ int Mb_WriteMultiple(uint8_t addr, uint16_t reg_start,
     /* 0x10 应答 = 8 字节(addr+func+reg_hi+reg_lo+cnt_hi+cnt_lo+crc_lo+crc_hi) */
     if (rx_len != 8U)
     {
-        AppUart_Printf("[mb] wr10 a%u r=%u c=%u FAIL n=%u\r\n",
+        AppLog_Printf("[mb] wr10 a%u r=%u c=%u FAIL n=%u\r\n",
                        (unsigned)addr, (unsigned)reg_start,
                        (unsigned)count, (unsigned)rx_len);
         return -1;
@@ -531,7 +531,7 @@ int Mb_WriteMultiple(uint8_t addr, uint16_t reg_start,
         (resp[6] != (uint8_t)(resp_crc & 0xFFU)) ||
         (resp[7] != (uint8_t)(resp_crc >> 8)))
     {
-        AppUart_Printf("[mb] wr10 a%u r=%u CRC/FRAME err\r\n",
+        AppLog_Printf("[mb] wr10 a%u r=%u CRC/FRAME err\r\n",
                        (unsigned)addr, (unsigned)reg_start);
         return -2;
     }
@@ -623,10 +623,10 @@ int Mb_RelocateAddr(uint8_t old_addr, uint8_t new_addr,
     /* 先确认 old_addr 上有设备在应答（读它的测量寄存器，不写） */
     if (Mb_ReadRegs(old_addr, verify_reg, 1U, &val) != 0)
     {
-        AppUart_Printf("[mig] no device at addr %u\r\n", (unsigned)old_addr);
+        AppLog_Printf("[mig] no device at addr %u\r\n", (unsigned)old_addr);
         return -1;
     }
-    AppUart_Printf("[mig] device at addr %u, try to move to %u\r\n",
+    AppLog_Printf("[mig] device at addr %u, try to move to %u\r\n",
                    (unsigned)old_addr, (unsigned)new_addr);
 
     for (i = 0U; i < cand_cnt; i++)
@@ -635,7 +635,7 @@ int Mb_RelocateAddr(uint8_t old_addr, uint8_t new_addr,
         {
             continue;
         }
-        AppUart_Printf("[mig] cand 0x%04X = %u\r\n",
+        AppLog_Printf("[mig] cand 0x%04X = %u\r\n",
                        (unsigned)cand_regs[i], (unsigned)val);
         if (val != (uint16_t)old_addr)
         {
@@ -650,18 +650,18 @@ int Mb_RelocateAddr(uint8_t old_addr, uint8_t new_addr,
 
         if (Mb_ReadRegs(new_addr, verify_reg, 1U, &val) == 0)
         {
-            AppUart_Printf("[mig] ok: addr %u -> %u via 0x%04X\r\n",
+            AppLog_Printf("[mig] ok: addr %u -> %u via 0x%04X\r\n",
                            (unsigned)old_addr, (unsigned)new_addr,
                            (unsigned)cand_regs[i]);
             return 0;
         }
 
-        AppUart_Printf("[mig] wrote 0x%04X, no reply at addr %u (power-cycle?)\r\n",
+        AppLog_Printf("[mig] wrote 0x%04X, no reply at addr %u (power-cycle?)\r\n",
                        (unsigned)cand_regs[i], (unsigned)new_addr);
         return -4;
     }
 
-    AppUart_Printf("[mig] FAIL: no address register found in candidates\r\n");
+    AppLog_Printf("[mig] FAIL: no address register found in candidates\r\n");
     return -2;
 }
 
@@ -702,14 +702,14 @@ int Mb_ReadCoils(uint8_t addr, uint16_t start, uint16_t count, uint8_t *bits)
 
     if (rx_len != (uint16_t)(5U + bytes))
     {
-        AppUart_Printf("[mb] rd01 a%u r=%u FAIL n=%u: %s\r\n",
+        AppLog_Printf("[mb] rd01 a%u r=%u FAIL n=%u: %s\r\n",
                        (unsigned)addr, (unsigned)start, (unsigned)rx_len,
                        Mb_Hex(resp, rx_len));
         return -1;
     }
     if ((resp[0] != addr) || (resp[1] != 0x01U) || (resp[2] != bytes))
     {
-        AppUart_Printf("[mb] rd01 a%u r=%u FRAME err\r\n",
+        AppLog_Printf("[mb] rd01 a%u r=%u FRAME err\r\n",
                        (unsigned)addr, (unsigned)start);
         return -2;
     }
@@ -717,7 +717,7 @@ int Mb_ReadCoils(uint8_t addr, uint16_t start, uint16_t count, uint8_t *bits)
     if ((resp[3U + bytes] != (uint8_t)(resp_crc & 0xFFU)) ||
         (resp[4U + bytes] != (uint8_t)(resp_crc >> 8)))
     {
-        AppUart_Printf("[mb] rd01 a%u r=%u CRC err\r\n",
+        AppLog_Printf("[mb] rd01 a%u r=%u CRC err\r\n",
                        (unsigned)addr, (unsigned)start);
         return -2;
     }

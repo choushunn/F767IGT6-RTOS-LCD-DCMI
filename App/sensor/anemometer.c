@@ -2,7 +2,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "rs485_port.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 
 /* 取第 idx 个寄存器的无符号 16 位值（应答帧前 3 字节是 addr/func/bytecount） */
 static uint16_t Wind_Reg(const uint8_t *resp, uint16_t idx)
@@ -37,7 +37,7 @@ int Wind_Parse(const MbSlot_t *slot, WindData_t *out)
 
     out->speed_x10 = Wind_Reg(slot->resp, 0U);
 
-    AppUart_Printf("[wind] %u.%u m/s\r\n",
+    AppLog_Printf("[wind] %u.%u m/s\r\n",
                    (unsigned)(out->speed_x10 / 10U),
                    (unsigned)(out->speed_x10 % 10U));
 
@@ -145,7 +145,7 @@ static int Wind_Sweep(uint32_t *found_baud, uint8_t *found_addr)
     /* 打印一帧"标准请求"，用来核对寄存器与 CRC 是否与手册一致 */
     req[0] = 1U; req[1] = 0x03U; req[2] = 0U; req[3] = 0U; req[4] = 0U; req[5] = 1U;
     crc    = Wind_CRC16(req, 6U);
-    AppUart_Printf("[wind] probe frame: 01 03 00 00 00 01 %02X %02X\r\n",
+    AppLog_Printf("[wind] probe frame: 01 03 00 00 00 01 %02X %02X\r\n",
                    (unsigned)(crc & 0xFFU), (unsigned)(crc >> 8));
 
     for (i = 0U; i < (uint8_t)(sizeof(s_wind_baud_tab) / sizeof(s_wind_baud_tab[0])); i++)
@@ -164,7 +164,7 @@ static int Wind_Sweep(uint32_t *found_baud, uint8_t *found_addr)
             {
                 *found_baud = s_wind_baud_tab[i];
                 *found_addr = a;
-                AppUart_Printf("[wind] sweep hit: baud=%lu addr=%u\r\n",
+                AppLog_Printf("[wind] sweep hit: baud=%lu addr=%u\r\n",
                                (unsigned long)(*found_baud), (unsigned)a);
                 RS485_SetBaud(WIND_BAUD_RATE);
                 return 0;
@@ -173,7 +173,7 @@ static int Wind_Sweep(uint32_t *found_baud, uint8_t *found_addr)
     }
 
     RS485_SetBaud(WIND_BAUD_RATE);
-    AppUart_Printf("[wind] sweep: no reply on 2400~115200, addr 1~8\r\n");
+    AppLog_Printf("[wind] sweep: no reply on 2400~115200, addr 1~8\r\n");
     return -1;
 }
 
@@ -199,20 +199,20 @@ void Wind_ProvisionBaud(void)
 
     if (Wind_Sweep(&baud, &addr) != 0)
     {
-        AppUart_Printf("[wind] provision fail: 总线上无风速变送器应答\r\n");
+        AppLog_Printf("[wind] provision fail: 总线上无风速变送器应答\r\n");
         return;
     }
 
     /* 双保险：站号 5 是 CX-815S TTS，绝不能向它写站号/波特率寄存器 */
     if (addr == WIND_SWEEP_SKIP_TTS)
     {
-        AppUart_Printf("[wind] provision skip: addr5 is TTS, not anemometer\r\n");
+        AppLog_Printf("[wind] provision skip: addr5 is TTS, not anemometer\r\n");
         return;
     }
 
     if ((baud == WIND_BAUD_RATE) && (addr == WIND_SLAVE_ADDR))
     {
-        AppUart_Printf("[wind] provision skip: 已是 addr=%u %lu-8-N-1\r\n",
+        AppLog_Printf("[wind] provision skip: 已是 addr=%u %lu-8-N-1\r\n",
                        (unsigned)addr, (unsigned long)baud);
         return;
     }
@@ -231,7 +231,7 @@ void Wind_ProvisionBaud(void)
     len = Wind_ProbeOnce(WIND_BAUD_RATE, WIND_SLAVE_ADDR);
     if (len > 0U)
     {
-        AppUart_Printf("[wind] provision ok: addr=%u 9600-8-N-1 (set WIND_PROVISION_EN to 0 to skip)\r\n",
+        AppLog_Printf("[wind] provision ok: addr=%u 9600-8-N-1 (set WIND_PROVISION_EN to 0 to skip)\r\n",
                        (unsigned)WIND_SLAVE_ADDR);
         return;
     }
@@ -240,12 +240,12 @@ void Wind_ProvisionBaud(void)
     len = Wind_ProbeOnce(baud, WIND_SLAVE_ADDR);
     if (len > 0U)
     {
-        AppUart_Printf("[wind] provision part: addr=%u 仍为 %lu-8-N-1，请给变送器断电重启\r\n",
+        AppLog_Printf("[wind] provision part: addr=%u 仍为 %lu-8-N-1，请给变送器断电重启\r\n",
                        (unsigned)WIND_SLAVE_ADDR, (unsigned long)baud);
     }
     else
     {
-        AppUart_Printf("[wind] provision fail: addr=%u 无应答（请断电重启变送器后复位）\r\n",
+        AppLog_Printf("[wind] provision fail: addr=%u 无应答（请断电重启变送器后复位）\r\n",
                        (unsigned)WIND_SLAVE_ADDR);
     }
     RS485_SetBaud(WIND_BAUD_RATE);

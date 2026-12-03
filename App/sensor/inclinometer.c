@@ -1,5 +1,5 @@
 #include "inclinometer.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 
 /* 取第 idx 个寄存器的值（应答帧前 3 字节是 addr/func/bytecount） */
 static uint16_t Inc_Reg(const uint8_t *resp, uint16_t idx)
@@ -64,7 +64,7 @@ void Inc_ProvisionAddr(void)
     /* 1) 已经在目标站号？ */
     if (Mb_ReadRegs(INC_SLAVE_ADDR, INC_REG_X, 1U, &v) == 0)
     {
-        AppUart_Printf("[inc] provision skip: already addr=%u\r\n",
+        AppLog_Printf("[inc] provision skip: already addr=%u\r\n",
                        (unsigned)INC_SLAVE_ADDR);
         return;
     }
@@ -73,25 +73,25 @@ void Inc_ProvisionAddr(void)
      *    温湿度没有这个寄存器（返回异常帧），可避免误把地址写到温湿度上。 */
     if (Mb_ReadRegs(INC_FACTORY_ADDR, INC_REG_ADDR, 1U, &v) != 0)
     {
-        AppUart_Printf("[inc] provision fail: addr1 no reply to 0x0100 (not inclinometer?)\r\n");
+        AppLog_Printf("[inc] provision fail: addr1 no reply to 0x0100 (not inclinometer?)\r\n");
         return;
     }
     if (v != (uint16_t)INC_FACTORY_ADDR)
     {
-        AppUart_Printf("[inc] provision skip: 0x0100=%u, not inclinometer (expect 1)\r\n",
+        AppLog_Printf("[inc] provision skip: 0x0100=%u, not inclinometer (expect 1)\r\n",
                        (unsigned)v);
         return;
     }
 
     /* 3) 读一次角度仅用于日志 */
     (void)Mb_ReadRegs(INC_FACTORY_ADDR, INC_REG_X, 1U, &v);
-    AppUart_Printf("[inc] found at addr1 x_raw=%u, move to %u\r\n",
+    AppLog_Printf("[inc] found at addr1 x_raw=%u, move to %u\r\n",
                    (unsigned)v, (unsigned)INC_SLAVE_ADDR);
 
     /* 4) 写地址寄存器 0x0100 */
     if (Mb_WriteSingle(INC_FACTORY_ADDR, INC_REG_ADDR, INC_SLAVE_ADDR) != 0)
     {
-        AppUart_Printf("[inc] provision fail: write 0x0100 failed\r\n");
+        AppLog_Printf("[inc] provision fail: write 0x0100 failed\r\n");
         return;
     }
     HAL_Delay(100U);
@@ -99,7 +99,7 @@ void Inc_ProvisionAddr(void)
     /* 5) 新站号验证 */
     if (Mb_ReadRegs(INC_SLAVE_ADDR, INC_REG_X, 1U, &v) == 0)
     {
-        AppUart_Printf("[inc] provision ok: addr %u -> %u (x_raw=%u)\r\n",
+        AppLog_Printf("[inc] provision ok: addr %u -> %u (x_raw=%u)\r\n",
                        (unsigned)INC_FACTORY_ADDR, (unsigned)INC_SLAVE_ADDR,
                        (unsigned)v);
         return;
@@ -108,11 +108,11 @@ void Inc_ProvisionAddr(void)
     /* 6) 兜底：地址已写但新站号不通，可能需断电重启 */
     if (Mb_ReadRegs(INC_FACTORY_ADDR, INC_REG_X, 1U, &v) == 0)
     {
-        AppUart_Printf("[inc] addr written, still on 1: power-cycle the sensor\r\n");
+        AppLog_Printf("[inc] addr written, still on 1: power-cycle the sensor\r\n");
     }
     else
     {
-        AppUart_Printf("[inc] provision fail: no reply on new addr, power-cycle\r\n");
+        AppLog_Printf("[inc] provision fail: no reply on new addr, power-cycle\r\n");
     }
 #endif
 }

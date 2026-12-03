@@ -3,7 +3,7 @@
 #include "lvgl.h"
 
 #include "touch/touch_detect.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 
 static void lv_port_indev_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -35,7 +35,7 @@ void lv_port_indev_init(void)
 
   /* GT9xxx 电容触摸：软件 I2C 探测 + 初始化（失败时输入设备仍注册，只是始终 RELEASED） */
   detected = Touch_Detect();
-  AppUart_Printf("[TOUCH] GT9xxx %s\r\n", (detected != 0U) ? "detected" : "not found");
+  AppLog_Printf("[TOUCH] GT9xxx %s\r\n", (detected != 0U) ? "detected" : "not found");
 
   indev = lv_indev_create();
   if (indev == NULL)

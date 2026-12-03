@@ -32,6 +32,7 @@
 #include "task.h"
 #include "app_tasks.h"
 #include "display_config.h"
+#include "ota/ota_layout.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -73,8 +74,14 @@ static void MPU_Config(void);
   */
 int main(void)
 {
+  SCB->VTOR = OTA_APP_BASE_ADDR;
+  __DSB();
+  __ISB();
 
   /* USER CODE BEGIN 1 */
+  /* The bootloader masks interrupts during handoff. VTOR is now installed,
+   * and its interrupt sources were stopped before entering the application. */
+  __enable_irq();
 
   /* USER CODE END 1 */
 

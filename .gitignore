@@ -1,22 +1,17 @@
-# Keil MDK 构建输出
-MDK-ARM/F767IGT6-RTOS-LVGL-LCD-DCMI/
-MDK-ARM/DebugConfig/
-MDK-ARM/RTE/
-MDK-ARM/*.uvguix.*
-MDK-ARM/*.lst
-MDK-ARM/build.log
-MDK-ARM/JLinkLog.txt
+# GCC / CMake / OpenOCD 构建输出
+build/
+*.elf
+*.bin
 *.o
 *.d
-*.crf
 *.axf
 *.hex
 *.map
-*.htm
-*.dep
-*.lnp
-*.sct
 *.bak
+openocd.log
+
+# 迁移期间本地保留的旧 Keil 输出，不属于当前工程源码
+MDK-ARM/
 
 # 本地参考源码（体积大，按 Docs 中记录的下载地址获取）
 Docs/FreeRTOS-LTS/
@@ -24,8 +19,6 @@ Docs/lvgl-v9.6.0-lite/
 Docs/实验46 照相机实验/
 Docs/*.zip
 
-# CMake / Ninja 构建输出
-build/
 compile_commands.json
 
 # 编辑器

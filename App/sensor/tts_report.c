@@ -1,6 +1,6 @@
 #include "tts_report.h"
 #include "tts_cx815s.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 
 /* ---------------- GB2312/GBK 短语（两字节一汉字） ---------------- */
 static const uint8_t P_TEMP[]   = {0xCE, 0xC2, 0xB6, 0xC8};             /* 温度 */
@@ -252,7 +252,7 @@ static void queue_event(uint8_t event, const char *name)
 {
     if ((s_pending & event) == 0U)
     {
-        AppUart_Printf("[tts] queue %s\r\n", name);
+        AppLog_Printf("[tts] queue %s\r\n", name);
     }
     s_pending |= event;
 }
@@ -429,7 +429,7 @@ void TtsReport_Tick(uint8_t tts_online,
             (inc != 0) && (tts_can_send(now) != 0U))
         {
             build_alarm(inc, &len);
-            AppUart_Printf("[tts] ALARM inc x=%d y=%d\r\n",
+            AppLog_Printf("[tts] ALARM inc x=%d y=%d\r\n",
                            (int)inc->x100, (int)inc->y100);
             result = Tts_PlayText(s_buf, len);
             if (result == 0)
@@ -449,7 +449,7 @@ void TtsReport_Tick(uint8_t tts_online,
     if (s_alarm != 0U)
     {
         s_alarm = 0U;
-        AppUart_Printf("[tts] alarm cleared\r\n");
+        AppLog_Printf("[tts] alarm cleared\r\n");
     }
 
     /* ---------- 普通事件队列 ---------- */
@@ -464,17 +464,17 @@ void TtsReport_Tick(uint8_t tts_online,
     if (event == RPT_EVENT_WEATHER)
     {
         build_weather(w, &len);
-        AppUart_Printf("[tts] report weather len=%u\r\n", (unsigned)len);
+        AppLog_Printf("[tts] report weather len=%u\r\n", (unsigned)len);
     }
     else if (event == RPT_EVENT_INC)
     {
         build_inclination(inc, &len);
-        AppUart_Printf("[tts] report inclination len=%u\r\n", (unsigned)len);
+        AppLog_Printf("[tts] report inclination len=%u\r\n", (unsigned)len);
     }
     else if (event == RPT_EVENT_WIND)
     {
         build_wind(wind, &len);
-        AppUart_Printf("[tts] report wind len=%u\r\n", (unsigned)len);
+        AppLog_Printf("[tts] report wind len=%u\r\n", (unsigned)len);
     }
     else
     {

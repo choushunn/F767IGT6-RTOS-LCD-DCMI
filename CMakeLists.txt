@@ -39,12 +39,17 @@ add_subdirectory(cmake/stm32cubemx)
 
 # ---------------------------------------------------------------------------
 # 应用层与中间件
-# 新增 .c 时必须同时更新这里和 MDK-ARM 的 .uvprojx，保持两套构建的源文件一致
+# 应用与 bootloader 共用 GCC/CMake 工具链，源文件清单集中维护在本文件及
+# cmake/stm32cubemx/CMakeLists.txt。
 # ---------------------------------------------------------------------------
 set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/App/app_tasks.c
     ${CMAKE_CURRENT_SOURCE_DIR}/App/led/app_led.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/App/uart/app_uart.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/App/log/app_log.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/App/ota/app_ota.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/App/ota/ota_crc.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/App/ota/ota_storage.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/App/ota/qspi_nor.c
     ${CMAKE_CURRENT_SOURCE_DIR}/App/lvgl/app_lvgl.c
     ${CMAKE_CURRENT_SOURCE_DIR}/App/lvgl/app_font_cn_14.c
     ${CMAKE_CURRENT_SOURCE_DIR}/App/lvgl/app_font_cn_24.c
@@ -153,3 +158,100 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 
     # Add user defined libraries
 )
+
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
+    "-T${CMAKE_CURRENT_SOURCE_DIR}/STM32F767xx_FLASH.ld"
+    "-Wl,-Map=${CMAKE_PROJECT_NAME}.map"
+)
+
+if(CMAKE_OBJCOPY)
+    add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -O binary
+                "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>"
+                "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_PROJECT_NAME}.bin"
+        BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_PROJECT_NAME}.bin"
+        VERBATIM
+    )
+endif()
+
+option(BUILD_BOOTLOADER "Build the resident OTA bootloader" ON)
+if(BUILD_BOOTLOADER)
+    add_executable(F767IGT6-Bootloader
+        ${CMAKE_CURRENT_SOURCE_DIR}/Bootloader/Src/main.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/Bootloader/Src/clock.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/Bootloader/Src/interrupts.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/quadspi.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/App/ota/ota_crc.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/App/ota/ota_storage.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/App/ota/qspi_nor.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/startup_stm32f767xx.s
+    )
+
+    target_include_directories(F767IGT6-Bootloader PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/App
+    )
+
+    target_compile_options(F767IGT6-Bootloader PRIVATE
+        -Wall
+        -fdata-sections
+        -ffunction-sections
+        -fstack-usage
+    )
+
+    target_link_libraries(F767IGT6-Bootloader PRIVATE
+        stm32cubemx
+        STM32_Drivers
+        ${TOOLCHAIN_LINK_LIBRARIES}
+    )
+
+    target_link_options(F767IGT6-Bootloader PRIVATE
+        "-T${CMAKE_CURRENT_SOURCE_DIR}/Bootloader/STM32F767xx_BOOT.ld"
+        "-Wl,-Map=F767IGT6-Bootloader.map"
+    )
+
+    set_target_properties(F767IGT6-Bootloader PROPERTIES
+        ADDITIONAL_CLEAN_FILES F767IGT6-Bootloader.map
+    )
+endif()
+
+find_program(OPENOCD_EXECUTABLE NAMES openocd)
+if(NOT OPENOCD_EXECUTABLE)
+    set(OPENOCD_EXECUTABLE openocd)
+endif()
+set(OPENOCD_CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/OpenOCD/stm32f767igt6.cfg)
+
+add_custom_target(flash-app
+    COMMAND ${OPENOCD_EXECUTABLE}
+            -f ${OPENOCD_CONFIG}
+            -c "init"
+            -c "reset halt"
+            -c "program $<TARGET_FILE:${CMAKE_PROJECT_NAME}> verify reset exit"
+    DEPENDS ${CMAKE_PROJECT_NAME}
+    USES_TERMINAL
+    VERBATIM
+)
+
+if(BUILD_BOOTLOADER)
+    add_custom_target(flash-bootloader
+        COMMAND ${OPENOCD_EXECUTABLE}
+                -f ${OPENOCD_CONFIG}
+                -c "init"
+                -c "reset halt"
+                -c "program $<TARGET_FILE:F767IGT6-Bootloader> verify reset exit"
+        DEPENDS F767IGT6-Bootloader
+        USES_TERMINAL
+        VERBATIM
+    )
+
+    add_custom_target(flash-all
+        COMMAND ${OPENOCD_EXECUTABLE}
+                -f ${OPENOCD_CONFIG}
+                -c "init"
+                -c "reset halt"
+                -c "program $<TARGET_FILE:F767IGT6-Bootloader> verify"
+                -c "program $<TARGET_FILE:${CMAKE_PROJECT_NAME}> verify reset exit"
+        DEPENDS F767IGT6-Bootloader ${CMAKE_PROJECT_NAME}
+        USES_TERMINAL
+        VERBATIM
+    )
+endif()

@@ -9,7 +9,7 @@
 #include "rs485_port.h"
 #include "tts_cx815s.h"
 #include "tts_report.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 
 static MbSlot_t s_slots[3];
 static WeatherData_t s_weather;
@@ -34,34 +34,14 @@ static void Sensor_Publish(void)
 
 static void Sensor_InitBus(void)
 {
-  int ttsOk;
-  uint8_t retry;
-  static const uint8_t startText[] = {
-    0xCFU, 0xB5U, 0xCDU, 0xB3U, 0xC6U, 0xF4U, 0xB6U, 0xAFU
-  };
-
   RS485_Init(RS485_BAUD_DEFAULT);
-
-  ttsOk = Tts_Init();
-  for (retry = 0U; (ttsOk != 0) && (retry < 5U); retry++)
-  {
-    HAL_Delay(600U);
-    ttsOk = Tts_TryReconnect();
-  }
-
-  s_ttsOnline = (uint8_t)((ttsOk == 0) ? 1U : 0U);
-  s_ttsRetryTick = HAL_GetTick();
+  /* 先轮询传感器，再探测预先配置为站号 5 的 TTS。 */
+  s_ttsOnline = 0U;
+  s_ttsRetryTick = HAL_GetTick() - 30000U;
   s_ttsCheckTick = HAL_GetTick();
   s_ttsMiss = 0U;
 
-  if (s_ttsOnline != 0U)
-  {
-    (void)Tts_PlayText(startText, sizeof(startText));
-  }
-
   TtsReport_Init();
-  Wind_ProvisionBaud();
-  Inc_ProvisionAddr();
 
   s_slots[0].addr = INC_SLAVE_ADDR;
   s_slots[0].func = 0x03U;
@@ -110,7 +90,7 @@ static uint8_t Sensor_UpdateTts(uint32_t now)
           s_ttsOnline = 0U;
           s_ttsRetryTick = now;
           changed = 1U;
-          AppUart_Printf("[tts] offline: no reply, retry in 30s\r\n");
+          AppLog_Printf("[tts] offline: no reply, retry in 30s\r\n");
         }
       }
     }
@@ -118,14 +98,14 @@ static uint8_t Sensor_UpdateTts(uint32_t now)
   else if ((now - s_ttsRetryTick) >= 30000U)
   {
     s_ttsRetryTick = now;
-    /* 运行期仅做只读探测；完整初始化和配置迁移只在启动时执行。 */
+    /* 运行期仅对约定站号进行只读探测。 */
     if (Tts_TryReconnect() == 0)
     {
       s_ttsOnline = 1U;
       s_ttsCheckTick = now;
       s_ttsMiss = 0U;
       changed = 1U;
-      AppUart_Printf("[tts] reconnected\r\n");
+      AppLog_Printf("[tts] reconnected\r\n");
     }
   }
   return changed;
@@ -169,7 +149,11 @@ static void AppSensors_Task(void *argument)
       changed = 1U;
     }
 
-    changed |= Sensor_UpdateTts(now);
+    if ((s_slots[0].seq != 0U) && (s_slots[1].seq != 0U) &&
+        (s_slots[2].seq != 0U))
+    {
+      changed |= Sensor_UpdateTts(now);
+    }
     TtsReport_Tick(s_ttsOnline, &s_weather, &s_inclinometer, &s_wind);
 
     if (changed != 0U)
@@ -191,7 +175,7 @@ void AppSensors_TaskCreate(void)
                                NULL);
   if (ret != pdPASS)
   {
-    AppUart_Printf("[sensor] task create FAILED\r\n");
+    AppLog_Printf("[sensor] task create FAILED\r\n");
   }
 }
 

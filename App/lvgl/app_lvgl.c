@@ -6,7 +6,7 @@
 #include "sensor/app_sensor.h"
 #include "sensor/tts_report.h"
 #include "touch/touch_detect.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -1500,7 +1500,7 @@ static void AppLvgl_Task(void *param)
   lv_port_indev_init();
   app_lvgl_splash_create();
 
-  AppUart_Printf("[LVGL] portrait face-auth UI ready, %dx%d\r\n",
+  AppLog_Printf("[LVGL] portrait face-auth UI ready, %dx%d\r\n",
                  (int)APP_UI_W,
                  (int)APP_UI_H);
 
@@ -1521,6 +1521,6 @@ void AppLvgl_TaskCreate(void)
                                NULL);
   if (ret != pdPASS)
   {
-    AppUart_Printf("[LVGL] task create FAILED\r\n");
+    AppLog_Printf("[LVGL] task create FAILED\r\n");
   }
 }

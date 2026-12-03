@@ -7,7 +7,7 @@
 
 #include "dcmi.h"
 #include "ltdc.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 
 /*==============================================================================
  * 数据通路：OV2640 ->（DCMI 8 位并口）-> DMA2_Stream1 -> SDRAM 相机帧缓冲
@@ -585,7 +585,7 @@ static uint8_t cam_sensor_init(void)
   /* PCF8574 先就位，并保持 PWDN 高电平（掉电） */
   if (PCF8574_Init() != 0U)
   {
-    AppUart_Printf("[cam] pcf8574 not found\r\n");
+    AppLog_Printf("[cam] pcf8574 not found\r\n");
     return 1U;
   }
   OV2640_PWDN_Set(1U);
@@ -605,10 +605,10 @@ static uint8_t cam_sensor_init(void)
   result = OV2640_Init();
   if (result != 0U)
   {
-    AppUart_Printf("[cam] ov2640 init failed, code=%u\r\n", (unsigned)result);
+    AppLog_Printf("[cam] ov2640 init failed, code=%u\r\n", (unsigned)result);
     return 1U;
   }
-  AppUart_Printf("[cam] ov2640 id ok\r\n");
+  AppLog_Printf("[cam] ov2640 id ok\r\n");
 
   OV2640_RGB565_Mode();
   result = OV2640_ImageWin_Set(CAM_CROP_X,
@@ -621,15 +621,15 @@ static uint8_t cam_sensor_init(void)
   }
   if (result != 0U)
   {
-    AppUart_Printf("[cam] ov2640 output config failed, code=%u\r\n",
+    AppLog_Printf("[cam] ov2640 output config failed, code=%u\r\n",
                    (unsigned)result);
     return 1U;
   }
   OV2640_SetMirrorFlip(CAM_MIRROR_H, CAM_FLIP_V);
-  AppUart_Printf("[cam] mirror=%u flip=%u\r\n",
+  AppLog_Printf("[cam] mirror=%u flip=%u\r\n",
                  (unsigned)CAM_MIRROR_H,
                  (unsigned)CAM_FLIP_V);
-  AppUart_Printf("[cam] sensor out=%ux%u crop=%ux%u offset=%u,%u\r\n",
+  AppLog_Printf("[cam] sensor out=%ux%u crop=%ux%u offset=%u,%u\r\n",
                  (unsigned)CAM_IMG_W,
                  (unsigned)CAM_IMG_H,
                  (unsigned)CAM_CROP_SRC_W,
@@ -667,13 +667,13 @@ static uint8_t cam_sensor_init(void)
     rb_19 = OV2640_RD_Reg(0x19U);
     rb_1a = OV2640_RD_Reg(0x1AU);
     (void)OV2640_WR_Reg(0xFFU, 0x00U);
-    AppUart_Printf("[cam] rb win %02X %02X %02X %02X %02X %02X  out %02X %02X %02X  "
+    AppLog_Printf("[cam] rb win %02X %02X %02X %02X %02X %02X  out %02X %02X %02X  "
                    "da %02X  com7 %02X hst %02X/%02X vst %02X/%02X\r\n",
                    (unsigned)rb_51, (unsigned)rb_52, (unsigned)rb_53, (unsigned)rb_54,
                    (unsigned)rb_55, (unsigned)rb_57, (unsigned)rb_5a, (unsigned)rb_5b,
                    (unsigned)rb_5c, (unsigned)rb_da, (unsigned)rb_12, (unsigned)rb_17,
                    (unsigned)rb_18, (unsigned)rb_19, (unsigned)rb_1a);
-    AppUart_Printf("[cam] rb dsp hsize=%u vsize=%u ctrl0=%02X bypass=%02X "
+    AppLog_Printf("[cam] rb dsp hsize=%u vsize=%u ctrl0=%02X bypass=%02X "
                    "clkrc=%02X pll=%02X\r\n",
                    (unsigned)(((uint32_t)rb_c0 * 4U) + 0U),
                    (unsigned)(((uint32_t)rb_c1 * 4U) + 0U),
@@ -700,7 +700,7 @@ void AppCamera_Init(void)
   cam_dcmi_config();
   g_camStage = 4U;
 
-  AppUart_Printf("[cam] probe pclk=%luHz href(PH8)=%lu%% vsync(PB7)=%lu%%\r\n",
+  AppLog_Printf("[cam] probe pclk=%luHz href(PH8)=%lu%% vsync(PB7)=%lu%%\r\n",
                  (unsigned long)cam_measure_pclk_hz(),
                  (unsigned long)cam_probe_pin(GPIOH, GPIO_PIN_8),
                  (unsigned long)cam_probe_pin(GPIOB, GPIO_PIN_7));
@@ -720,7 +720,7 @@ void AppCamera_Init(void)
   g_camStage = 6U;
 
   g_camStage = 7U;
-  AppUart_Printf("[cam] ready for preview, chunk=%lu words x %lu per frame\r\n",
+  AppLog_Printf("[cam] ready for preview, chunk=%lu words x %lu per frame\r\n",
                  (unsigned long)CAM_CHUNK_WORDS,
                  (unsigned long)CAM_CHUNKS_PER_FRAME);
 
@@ -729,7 +729,7 @@ void AppCamera_Init(void)
   s_lastResyncTick = s_statTick;
   s_camReady = 1U;
 
-  AppUart_Printf("[cam] init done\r\n");
+  AppLog_Printf("[cam] init done\r\n");
 }
 
 /*=========================== 显示与统计 ===========================*/
@@ -785,7 +785,7 @@ uint8_t AppCamera_StartPreview(void)
   if (cam_capture_start() != 0U)
   {
     g_camStage = 8U;
-    AppUart_Printf("[cam] preview start failed, hal_err=0x%08lX\r\n",
+    AppLog_Printf("[cam] preview start failed, hal_err=0x%08lX\r\n",
                    (unsigned long)s_hdmaCam.ErrorCode);
     return 1U;
   }
@@ -796,7 +796,7 @@ uint8_t AppCamera_StartPreview(void)
   s_lastResyncTick = s_statTick;
   s_streaming = 1U;
   g_camStage = 9U;
-  AppUart_Printf("[cam] preview started, %ux%u chunk=%lu words x %lu\r\n",
+  AppLog_Printf("[cam] preview started, %ux%u chunk=%lu words x %lu\r\n",
                  (unsigned)CAM_IMG_W,
                  (unsigned)CAM_IMG_H,
                  (unsigned long)CAM_CHUNK_WORDS,
@@ -826,7 +826,7 @@ void AppCamera_FreezePreview(void)
     s_layerOn = 1U;
   }
 
-  AppUart_Printf("[cam] preview frozen at frame=%lu\r\n",
+  AppLog_Printf("[cam] preview frozen at frame=%lu\r\n",
                  (unsigned long)(s_pubPacket >> 2U));
 }
 
@@ -834,7 +834,7 @@ void AppCamera_StopPreview(void)
 {
   AppCamera_FreezePreview();
   cam_layer_disable();
-  AppUart_Printf("[cam] preview stopped\r\n");
+  AppLog_Printf("[cam] preview stopped\r\n");
 }
 
 /* OVR/ERR 只读标志计数，不开中断 */
@@ -907,7 +907,7 @@ static void cam_print_stats(void)
   seq = s_pubPacket >> 2;
   fps = (uint32_t)(((seq - s_lastStatSeq) * 1000U) / elapsed);
 
-  AppUart_Printf("[cam] fps=%lu pub=%lu vsync=%lu desync=%lu esync=%lu eovr=%lu "
+  AppLog_Printf("[cam] fps=%lu pub=%lu vsync=%lu desync=%lu esync=%lu eovr=%lu "
                  "dmaerr=%lu fu=%lu terr=%lu\r\n",
                  (unsigned long)fps,
                  (unsigned long)seq,
@@ -918,7 +918,7 @@ static void cam_print_stats(void)
                  (unsigned long)s_dmaErrCnt,
                  (unsigned long)s_ltdcFuCnt,
                  (unsigned long)s_ltdcTerrCnt);
-  AppUart_Printf("[cam] diag tc=%lu chunk=%lu lines/f=%lu frames=%lu fe=%lu dv=%lu dl=%lu "
+  AppLog_Printf("[cam] diag tc=%lu chunk=%lu lines/f=%lu frames=%lu fe=%lu dv=%lu dl=%lu "
                  "sr=0x%lX dcmi=0x%lX dma_cr=0x%lX ndtr=%lu\r\n",
                  (unsigned long)s_tcTotal,
                  (unsigned long)s_doneChunks,

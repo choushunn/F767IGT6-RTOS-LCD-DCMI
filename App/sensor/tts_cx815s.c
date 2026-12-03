@@ -3,7 +3,7 @@
 #include "task.h"
 #include "modbus_rtu.h"
 #include "rs485_port.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 
 #define TTS_CMD_TIMEOUT_MS  120U
 
@@ -31,7 +31,7 @@ static uint16_t Tts_RawCmd(const uint8_t *cmd, uint16_t len,
     RS485_ClearRx();
     if (RS485_Send(cmd, len) != 0)
     {
-        AppUart_Printf("[tts] raw send FAIL\r\n");
+        AppLog_Printf("[tts] raw send FAIL\r\n");
         return 0U;
     }
 
@@ -46,23 +46,23 @@ static uint16_t Tts_RawCmd(const uint8_t *cmd, uint16_t len,
         vTaskDelay(pdMS_TO_TICKS(1U));
     }
 
-    AppUart_Printf("[tts] raw");
+    AppLog_Printf("[tts] raw");
     for (i = 0U; (i < len) && (i < 6U); i++)
     {
-        AppUart_Printf(" %02X", (unsigned)cmd[i]);
+        AppLog_Printf(" %02X", (unsigned)cmd[i]);
     }
-    AppUart_Printf(" ->");
+    AppLog_Printf(" ->");
     if (n == 0U)
     {
-        AppUart_Printf(" no reply\r\n");
+        AppLog_Printf(" no reply\r\n");
     }
     else
     {
         for (i = 0U; (i < n) && (i < 8U); i++)
         {
-            AppUart_Printf(" %02X", (unsigned)rx[i]);
+            AppLog_Printf(" %02X", (unsigned)rx[i]);
         }
-        AppUart_Printf(" (n=%u)\r\n", (unsigned)n);
+        AppLog_Printf(" (n=%u)\r\n", (unsigned)n);
     }
     return n;
 }
@@ -138,7 +138,7 @@ static int Tts_FreeCmd(const uint8_t *cmd, uint16_t len)
         ok = 0;
     }
 
-    AppUart_Printf("[tts] cmd %02X %02X %02X %02X -> %s\r\n",
+    AppLog_Printf("[tts] cmd %02X %02X %02X %02X -> %s\r\n",
                    (unsigned)cmd[0], (unsigned)cmd[1],
                    (unsigned)cmd[2], (unsigned)cmd[3],
                    (ok == 0) ? "OK" : "no reply");
@@ -255,7 +255,7 @@ static int Tts_OpenTransport(uint8_t *mode, uint8_t *addr, uint8_t *high_is_tx)
     }
 
     *high_is_tx = pol;
-    AppUart_Printf("[tts] transport mode=%s baud=%lu addr=%u p6_high_is_tx=%u\r\n",
+    AppLog_Printf("[tts] transport mode=%s baud=%lu addr=%u p6_high_is_tx=%u\r\n",
                    (*mode == 0U) ? "string" : "modbus",
                    (unsigned long)found_baud,
                    (unsigned)*addr,
@@ -276,7 +276,7 @@ static int Tts_OpenTransport(uint8_t *mode, uint8_t *addr, uint8_t *high_is_tx)
         }
         if (r != 0)
         {
-            AppUart_Printf("[tts] set baud 9600 FAIL: found=%lu\r\n",
+            AppLog_Printf("[tts] set baud 9600 FAIL: found=%lu\r\n",
                            (unsigned long)found_baud);
             RS485_SetTxPolarity(RS485_DE_TX_LEVEL);
             RS485_SetBaud(TTS_BAUD_RATE);
@@ -314,16 +314,16 @@ int Tts_Init(void)
     }
     else
     {
-        AppUart_Printf("[tts] no response on tested baud/polarity/address\r\n");
+        AppLog_Printf("[tts] no response on tested baud/polarity/address\r\n");
     }
 
     if (mode != 0xFFU)
     {
-        AppUart_Printf("[tts] mode=%s\r\n", (mode == 0U) ? "string" : "modbus");
+        AppLog_Printf("[tts] mode=%s\r\n", (mode == 0U) ? "string" : "modbus");
     }
     if (Tts_ReadAddr(&faddr) == 0)
     {
-        AppUart_Printf("[tts] stored addr=%u\r\n", (unsigned)faddr);
+        AppLog_Printf("[tts] stored addr=%u\r\n", (unsigned)faddr);
     }
     (void)Tts_ReadRelay();
 
@@ -334,13 +334,13 @@ int Tts_Init(void)
         (void)Tts_FreeCmd(k_tts_set_addr, (uint16_t)sizeof(k_tts_set_addr));
         if (Tts_FreeCmd(k_tts_set_modbus, (uint16_t)sizeof(k_tts_set_modbus)) == 0)
         {
-            AppUart_Printf("[tts] switched to Modbus RTU\r\n");
+            AppLog_Printf("[tts] switched to Modbus RTU\r\n");
             HAL_Delay(200U);        /* 等模块内部完成协议栈切换 */
         }
     }
     else
     {
-        AppUart_Printf("[tts] already Modbus, skip string cmd\r\n");
+        AppLog_Printf("[tts] already Modbus, skip string cmd\r\n");
     }
 
     /* ---------- 3. Modbus 站号判定：5 -> 1 -> 扫描 2、6~16 ---------- */
@@ -363,23 +363,23 @@ int Tts_Init(void)
             if (Tts_Probe(TTS_SLAVE_ADDR) == 0)
             {
                 s_tts_addr = TTS_SLAVE_ADDR;
-                AppUart_Printf("[tts] addr 1 -> %u ok\r\n", (unsigned)TTS_SLAVE_ADDR);
+                AppLog_Printf("[tts] addr 1 -> %u ok\r\n", (unsigned)TTS_SLAVE_ADDR);
             }
             else
             {
-                AppUart_Printf("[tts] addr written as %u, power-cycle to apply\r\n",
+                AppLog_Printf("[tts] addr written as %u, power-cycle to apply\r\n",
                                (unsigned)TTS_SLAVE_ADDR);
             }
         }
         else
         {
-            AppUart_Printf("[tts] set addr FAIL, stay on addr 1\r\n");
+            AppLog_Printf("[tts] set addr FAIL, stay on addr 1\r\n");
         }
     }
     else if (Tts_ScanAddr(&found) == 0)
     {
         s_tts_addr = found;
-        AppUart_Printf("[tts] found at addr %u\r\n", (unsigned)found);
+        AppLog_Printf("[tts] found at addr %u\r\n", (unsigned)found);
         if (found != TTS_SLAVE_ADDR)
         {
             if (Mb_WriteSingle(found, TTS_REG_ADDR, TTS_SLAVE_ADDR) == 0)
@@ -388,13 +388,13 @@ int Tts_Init(void)
                 if (Tts_Probe(TTS_SLAVE_ADDR) == 0)
                 {
                     s_tts_addr = TTS_SLAVE_ADDR;
-                    AppUart_Printf("[tts] addr %u -> %u ok\r\n",
+                    AppLog_Printf("[tts] addr %u -> %u ok\r\n",
                                    (unsigned)found,
                                    (unsigned)TTS_SLAVE_ADDR);
                 }
                 else if (Tts_Probe(found) == 0)
                 {
-                    AppUart_Printf("[tts] addr written, keeping %u until power-cycle\r\n",
+                    AppLog_Printf("[tts] addr written, keeping %u until power-cycle\r\n",
                                    (unsigned)found);
                 }
             }
@@ -402,42 +402,26 @@ int Tts_Init(void)
     }
     else
     {
-        AppUart_Printf("[tts] init FAIL: 485 silent, check DC 9-26V power, A/B, GND\r\n");
+        AppLog_Printf("[tts] init FAIL: 485 silent, check DC 9-26V power, A/B, GND\r\n");
         return -1;
     }
 
-    AppUart_Printf("[tts] init ok addr=%u; saved audio parameters retained\r\n",
+    AppLog_Printf("[tts] init ok addr=%u; saved audio parameters retained\r\n",
                    (unsigned)s_tts_addr);
     (void)Tts_ReadStatus(0);
     return 0;
 }
 
-/* 离线时只读探测两个站号，不切协议、不扫描、不写配置。 */
+/* 离线时只读探测约定站号，不切协议、不扫描、不写配置。 */
 int Tts_TryReconnect(void)
 {
-    /* 离线轻量重连：只读探测，不写任何配置寄存器。
-     * 原因：CX-815S 的配置寄存器写入消耗内部 Flash 擦写寿命，
-     * 原版每 5 秒重连就写 3 次，离线 48 小时可轻松耗尽擦写次数。
-     * 完整配置流程（地址/波特率/协议/默认参数）只在 Tts_Init 中执行。 */
-
-    if (Tts_Probe(s_tts_addr) == 0)
-    {
-        /* 保留上次扫描命中的地址（例如模块尚未断电应用新站号）。 */
-    }
-    else if (Tts_Probe(TTS_SLAVE_ADDR) == 0)
-    {
-        s_tts_addr = TTS_SLAVE_ADDR;
-    }
-    else if (Tts_Probe(1U) == 0)
-    {
-        s_tts_addr = 1U;
-    }
-    else
+    if (Tts_Probe(TTS_SLAVE_ADDR) != 0)
     {
         return -1;
     }
+    s_tts_addr = TTS_SLAVE_ADDR;
 
-    AppUart_Printf("[tts] reconnect ok addr=%u (read-only probe)\r\n",
+    AppLog_Printf("[tts] reconnect ok addr=%u (read-only probe)\r\n",
                    (unsigned)s_tts_addr);
     return 0;
 }
@@ -528,7 +512,7 @@ int Tts_ReadStatus(uint8_t *busy)
         *busy = value;
     }
 
-    AppUart_Printf("[tts] status: %s\r\n",
+    AppLog_Printf("[tts] status: %s\r\n",
                    (value != 0U) ? "busy(playing)" : "idle");
     return 0;
 }
@@ -561,10 +545,10 @@ int Tts_PlayText(const uint8_t *gb2312_text, uint16_t len)
     r = Mb_WriteMultiple(s_tts_addr, TTS_REG_TEXT, regs, cnt);
     if (r != 0)
     {
-        AppUart_Printf("[tts] play FAIL r=%d n=%u\r\n", r, (unsigned)len);
+        AppLog_Printf("[tts] play FAIL r=%d n=%u\r\n", r, (unsigned)len);
         return r;
     }
 
-    AppUart_Printf("[tts] play %u bytes ok\r\n", (unsigned)len);
+    AppLog_Printf("[tts] play %u bytes ok\r\n", (unsigned)len);
     return 0;
 }

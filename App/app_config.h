@@ -8,16 +8,14 @@
 #define APP_LED_TASK_STACK_SIZE     ( configMINIMAL_STACK_SIZE )
 #define APP_LED_TOGGLE_MS           500
 
-/* 串口调试任务 */
-#define APP_UART_TASK_PRIORITY      2
-#define APP_UART_TASK_STACK_SIZE    ( 2 * configMINIMAL_STACK_SIZE )
-#define APP_UART_QUEUE_LEN          16
-#define APP_UART_MAX_MSG_LEN        128
-#define APP_UART_SEND_TIMEOUT       pdMS_TO_TICKS( 100 )
-
 /* RS485/Modbus 传感器与 TTS 任务 */
 #define APP_SENSOR_TASK_PRIORITY    3
 #define APP_SENSOR_TASK_STACK_SIZE  ( 8 * configMINIMAL_STACK_SIZE )
+
+/* USART1 OTA 接收任务 */
+#define APP_OTA_TASK_PRIORITY       2
+#define APP_OTA_TASK_STACK_SIZE     ( 4 * configMINIMAL_STACK_SIZE )
+#define APP_OTA_RX_STREAM_SIZE      2048U
 /* Safety checks block start when required sensor data is missing. */
 #define APP_SAFETY_ALLOW_WITHOUT_HARDWARE 0U
 

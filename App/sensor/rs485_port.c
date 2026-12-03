@@ -1,6 +1,6 @@
 #include "rs485_port.h"
 #include "camera/pcf8574.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 #include "usart.h"
 
 /* 单生产者(中断) / 单消费者(主循环) 环形缓冲 */
@@ -102,7 +102,7 @@ void RS485_Init(uint32_t baud)
         {
             if ((RS485_GPIO_PORT->IDR & RS485_RX_PIN) != 0U) { hi++; }
         }
-        AppUart_Printf("[485] brr=%lu p6=%02X p6dir=%u pwdn=%u pa3hi=%u/20\r\n",
+        AppLog_Printf("[485] brr=%lu p6=%02X p6dir=%u pwdn=%u pa3hi=%u/20\r\n",
                        (unsigned long)RS485_UART->BRR,
                        (unsigned)p6,
                        (unsigned)((p6 >> RS485_RE_IO) & 1U),
@@ -141,7 +141,7 @@ int RS485_Send(const uint8_t *buf, uint16_t len)
     if (probe != 0U)
     {
         s_de_probe++;
-        AppUart_Printf("[485] de tx p6=%02X\r\n", (unsigned)PCF8574_ReadOneByte());
+        AppLog_Printf("[485] de tx p6=%02X\r\n", (unsigned)PCF8574_ReadOneByte());
     }
     /* HAL_UART_Transmit 返回时 TC 已置位，最后一个停止位已移出移位寄存器。
      * 超时给 1000ms：DTU 上行 JSON 一帧约 300 字节，9600 下需要 ~310ms；
@@ -150,7 +150,7 @@ int RS485_Send(const uint8_t *buf, uint16_t len)
     RS485_SetRx();                  /* 发送完成立即拉低 DE 进入接收 */
     if (probe != 0U)
     {
-        AppUart_Printf("[485] de rx p6=%02X\r\n", (unsigned)PCF8574_ReadOneByte());
+        AppLog_Printf("[485] de rx p6=%02X\r\n", (unsigned)PCF8574_ReadOneByte());
     }
 
     if (st == HAL_OK) { s_tx_ok++; } else { s_tx_fail++; }

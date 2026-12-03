@@ -30,9 +30,9 @@
 #include <sys/time.h>
 #include <sys/times.h>
 
+#include "log/app_log.h"
 
 /* Variables */
-extern int __io_putchar(int ch) __attribute__((weak));
 extern int __io_getchar(void) __attribute__((weak));
 
 
@@ -43,6 +43,13 @@ char **environ = __env;
 /* Functions */
 void initialise_monitor_handles()
 {
+}
+
+int __io_putchar(int ch)
+{
+  char character = (char)ch;
+  AppLog_Write(&character, 1U);
+  return ch;
 }
 
 int _getpid(void)
@@ -77,15 +84,15 @@ __attribute__((weak)) int _read(int file, char *ptr, int len)
   return len;
 }
 
-__attribute__((weak)) int _write(int file, char *ptr, int len)
+int _write(int file, char *ptr, int len)
 {
   (void)file;
-  int DataIdx;
 
-  for (DataIdx = 0; DataIdx < len; DataIdx++)
+  if ((ptr != NULL) && (len > 0))
   {
-    __io_putchar(*ptr++);
+    AppLog_Write(ptr, (uint32_t)len);
   }
+
   return len;
 }
 

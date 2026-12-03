@@ -1,5 +1,5 @@
 #include "weather.h"
-#include "uart/app_uart.h"
+#include "log/app_log.h"
 
 /* 取第 idx 个寄存器的无符号 16 位值（应答帧前 3 字节是 addr/func/bytecount） */
 static uint16_t Wth_Reg(const uint8_t *resp, uint16_t idx)
@@ -41,7 +41,7 @@ int Wth_Parse(const MbSlot_t *slot, WeatherData_t *out)
     out->temp_x10  = (int16_t)Wth_Reg(slot->resp, 1U);
     out->press_x10 = Wth_Reg(slot->resp, WTH_REG_PRESS - WTH_REG_START);
 
-    AppUart_Printf("[wth] t=%d h=%u p=%u (0.1 unit)\r\n",
+    AppLog_Printf("[wth] t=%d h=%u p=%u (0.1 unit)\r\n",
                    (int)out->temp_x10, (unsigned)out->hum_x10,
                    (unsigned)out->press_x10);
 
