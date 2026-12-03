@@ -41,18 +41,25 @@ static void vUartTask(void *argument)
 
 void AppUart_TaskCreate(void)
 {
+  BaseType_t ret;
+
   s_uartQueue = xQueueCreate(APP_UART_QUEUE_LEN, sizeof(char *));
   if (s_uartQueue == NULL)
   {
     return;
   }
 
-  xTaskCreate(vUartTask,
-              "UART",
-              APP_UART_TASK_STACK_SIZE,
-              NULL,
-              APP_UART_TASK_PRIORITY,
-              NULL);
+  ret = xTaskCreate(vUartTask,
+                    "UART",
+                    APP_UART_TASK_STACK_SIZE,
+                    NULL,
+                    APP_UART_TASK_PRIORITY,
+                    NULL);
+  if (ret != pdPASS)
+  {
+    vQueueDelete(s_uartQueue);
+    s_uartQueue = NULL;
+  }
 }
 
 void AppUart_Printf(const char *format, ...)

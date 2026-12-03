@@ -1182,6 +1182,51 @@
               <FileType>5</FileType>
               <FilePath>../App/camera/ov2640cfg.h</FilePath>
             </File>
+            <File>
+              <FileName>app_sensor.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/sensor/app_sensor.c</FilePath>
+            </File>
+            <File>
+              <FileName>rs485_port.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/sensor/rs485_port.c</FilePath>
+            </File>
+            <File>
+              <FileName>modbus_rtu.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/sensor/modbus_rtu.c</FilePath>
+            </File>
+            <File>
+              <FileName>weather.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/sensor/weather.c</FilePath>
+            </File>
+            <File>
+              <FileName>inclinometer.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/sensor/inclinometer.c</FilePath>
+            </File>
+            <File>
+              <FileName>anemometer.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/sensor/anemometer.c</FilePath>
+            </File>
+            <File>
+              <FileName>tts_cx815s.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/sensor/tts_cx815s.c</FilePath>
+            </File>
+            <File>
+              <FileName>tts_report.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../App/sensor/tts_report.c</FilePath>
+            </File>
+            <File>
+              <FileName>app_sensor.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>../App/sensor/app_sensor.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

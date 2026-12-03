@@ -7,6 +7,7 @@
 #include "uart/app_uart.h"
 #include "lvgl/app_lvgl.h"
 #include "camera/app_camera.h"
+#include "sensor/app_sensor.h"
 
 /* configCHECK_FOR_STACK_OVERFLOW = 2 触发时进入死循环，便于调试器定位 */
 void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
@@ -27,4 +28,5 @@ void AppTasks_Init(void)
   AppLed_TaskCreate();
   AppUart_TaskCreate();
   AppLvgl_TaskCreate();
+  AppSensors_TaskCreate();
 }

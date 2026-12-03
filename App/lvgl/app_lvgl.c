@@ -3,6 +3,8 @@
 #include "app_config.h"
 #include "camera/app_camera.h"
 #include "display_config.h"
+#include "sensor/app_sensor.h"
+#include "sensor/tts_report.h"
 #include "touch/touch_detect.h"
 #include "uart/app_uart.h"
 
@@ -30,6 +32,7 @@ LV_FONT_DECLARE(app_font_cn_24);
 
 /* UI-review flow only. Set to 0 when face-recognition results are connected. */
 #define FACE_UI_DEMO_FLOW      1U
+#define UNLOCK_SECONDS         30U
 
 typedef enum
 {
@@ -38,15 +41,35 @@ typedef enum
   FACE_UI_PHOTO_READY,
   FACE_UI_SCANNING,
   FACE_UI_VERIFIED,
-  FACE_UI_REJECTED
+  FACE_UI_REJECTED,
+  FACE_UI_EXPIRED
 } FaceUiState_t;
+
+typedef enum
+{
+  SAFETY_NORMAL = 0,
+  SAFETY_WARNING,
+  SAFETY_BLOCKED
+} SafetyState_t;
 
 static lv_obj_t *s_previewArea;
 static lv_obj_t *s_adViewport;
 static lv_obj_t *s_adTrack;
+static lv_obj_t *s_statusBar;
 static lv_obj_t *s_stateTitle;
 static lv_obj_t *s_progressArc;
 static lv_obj_t *s_progressValue;
+static lv_obj_t *s_lockIcon;
+static lv_obj_t *s_lockBody;
+static lv_obj_t *s_lockShackle;
+static lv_obj_t *s_lockKeyhole;
+static lv_obj_t *s_unlockCountdown;
+static lv_obj_t *s_interlockBadge;
+static lv_obj_t *s_interlockDot;
+static lv_obj_t *s_interlockLabel;
+static lv_obj_t *s_windValue;
+static lv_obj_t *s_tiltValue;
+static lv_obj_t *s_weatherReadout;
 static lv_obj_t *s_stepLabel[3];
 static lv_obj_t *s_stepDot[3];
 static lv_obj_t *s_stepLine[2];
@@ -63,13 +86,17 @@ static lv_obj_t *s_splashHint;
 
 static lv_timer_t *s_faceTimer;
 static lv_timer_t *s_cameraTimer;
+static lv_timer_t *s_unlockTimer;
 static FaceUiState_t s_faceState = FACE_UI_IDLE;
+static SafetyState_t s_safetyState = SAFETY_BLOCKED;
 static uint8_t s_scanProgress;
+static uint8_t s_unlockSeconds;
 
 static lv_obj_t *create_label(lv_obj_t *parent,
                               const char *text,
                               const lv_font_t *font,
                               uint32_t color);
+static void apply_face_state(FaceUiState_t state);
 static void app_lvgl_ui_create(void);
 
 static uint32_t app_lvgl_tick_get_ms(void)
@@ -112,6 +139,258 @@ static void set_progress(uint8_t progress, uint32_t color, const char *text)
   lv_label_set_text(s_progressValue, text);
 }
 
+static void stop_unlock_timer(void)
+{
+  if (s_unlockTimer != NULL)
+  {
+    lv_timer_delete(s_unlockTimer);
+    s_unlockTimer = NULL;
+  }
+}
+
+static uint8_t safety_can_start(void)
+{
+#if APP_SAFETY_ALLOW_WITHOUT_HARDWARE
+  return 1U;
+#else
+  return (s_safetyState == SAFETY_BLOCKED) ? 0U : 1U;
+#endif
+}
+
+static void set_lock_visual(uint8_t unlocked, uint32_t color)
+{
+  lv_obj_set_style_bg_color(s_lockBody, lv_color_hex(color), 0);
+  lv_obj_set_style_border_color(s_lockShackle, lv_color_hex(color), 0);
+  lv_obj_set_style_bg_color(s_lockKeyhole, lv_color_hex(UI_COLOR_BG), 0);
+  lv_obj_set_x(s_lockShackle, (unlocked != 0U) ? 22 : 13);
+  lv_obj_set_y(s_lockShackle, (unlocked != 0U) ? 0 : 2);
+}
+
+static void update_interlock_badge(void)
+{
+  uint32_t color;
+  const char *text;
+
+  if (s_safetyState == SAFETY_BLOCKED)
+  {
+    color = UI_COLOR_DANGER;
+    text = "联锁异常";
+  }
+  else if (s_safetyState == SAFETY_WARNING)
+  {
+    color = UI_COLOR_SAFETY;
+    text = "联锁注意";
+  }
+  else
+  {
+    color = UI_COLOR_OK;
+    text = "联锁正常";
+  }
+
+  lv_obj_set_style_bg_color(s_interlockDot, lv_color_hex(color), 0);
+  set_text_color(s_interlockLabel, color);
+  lv_label_set_text(s_interlockLabel, text);
+}
+
+static void format_fixed(char *buffer,
+                         uint32_t size,
+                         int32_t value,
+                         uint8_t decimals)
+{
+  uint32_t magnitude = (value < 0) ? (uint32_t)(-value) : (uint32_t)value;
+  uint32_t divisor = (decimals == 1U) ? 10U : 100U;
+  uint32_t fraction = magnitude % divisor;
+
+  if (decimals == 1U)
+  {
+    lv_snprintf(buffer,
+                size,
+                "%s%lu.%01lu",
+                (value < 0) ? "-" : "",
+                (unsigned long)(magnitude / divisor),
+                (unsigned long)fraction);
+  }
+  else
+  {
+    lv_snprintf(buffer,
+                size,
+                "%s%lu.%02lu",
+                (value < 0) ? "-" : "",
+                (unsigned long)(magnitude / divisor),
+                (unsigned long)fraction);
+  }
+}
+
+static void format_hundredths_as_tenths(char *buffer,
+                                        uint32_t size,
+                                        int32_t value)
+{
+  int32_t rounded = (value >= 0) ? ((value + 5) / 10) : ((value - 5) / 10);
+
+  format_fixed(buffer, size, rounded, 1U);
+}
+
+static void update_sensor_ui(void)
+{
+  AppSensorSnapshot_t data;
+  char tempText[16];
+  char humText[12];
+  char windText[12];
+  char tiltXBrief[12];
+  char tiltYBrief[12];
+  char summary[80];
+  uint32_t color = UI_COLOR_OK;
+
+  AppSensors_GetSnapshot(&data);
+
+  if (data.weather.online != 0U)
+  {
+    format_fixed(tempText, sizeof(tempText), data.weather.temp_x10, 1U);
+    lv_snprintf(humText,
+                sizeof(humText),
+                "%u.%u",
+                (unsigned)(data.weather.hum_x10 / 10U),
+                (unsigned)(data.weather.hum_x10 % 10U));
+  }
+  else
+  {
+    lv_snprintf(tempText, sizeof(tempText), "--");
+    lv_snprintf(humText, sizeof(humText), "--.-");
+  }
+
+  if (data.wind.online != 0U)
+  {
+    format_fixed(windText, sizeof(windText), data.wind.speed_x10, 1U);
+  }
+  else
+  {
+    lv_snprintf(windText, sizeof(windText), "--");
+  }
+
+  if (data.inclinometer.online != 0U)
+  {
+    format_hundredths_as_tenths(tiltXBrief,
+                                sizeof(tiltXBrief),
+                                data.inclinometer.x100);
+    format_hundredths_as_tenths(tiltYBrief,
+                                sizeof(tiltYBrief),
+                                data.inclinometer.y100);
+  }
+  else
+  {
+    lv_snprintf(tiltXBrief, sizeof(tiltXBrief), "--");
+    lv_snprintf(tiltYBrief, sizeof(tiltYBrief), "--");
+  }
+
+  lv_label_set_text(s_windValue, windText);
+  lv_label_set_text_fmt(s_tiltValue, "%s/%s", tiltXBrief, tiltYBrief);
+  set_text_color(s_windValue,
+                 (data.wind.online != 0U) ? UI_COLOR_OK : UI_COLOR_DANGER);
+  set_text_color(s_tiltValue,
+                 (data.inclinometer.online != 0U) ? UI_COLOR_OK : UI_COLOR_DANGER);
+
+  if ((data.weather.online != 0U) &&
+      (data.wind.online != 0U) &&
+      (data.inclinometer.online != 0U) &&
+      (data.tts_online != 0U))
+  {
+    lv_snprintf(summary,
+                sizeof(summary),
+                "T%s H%s W%s X%s Y%s TTS %s",
+                tempText,
+                humText,
+                windText,
+                tiltXBrief,
+                tiltYBrief,
+                (data.tts_online != 0U) ? "OK" : "--");
+  }
+  else
+  {
+    color = UI_COLOR_SAFETY;
+    lv_snprintf(summary,
+                sizeof(summary),
+                "T%s H%s W%s X%s Y%s TTS %s",
+                tempText,
+                humText,
+                windText,
+                tiltXBrief,
+                tiltYBrief,
+                (data.tts_online != 0U) ? "OK" : "--");
+  }
+  lv_label_set_text(s_weatherReadout, summary);
+  set_text_color(s_weatherReadout, color);
+
+  if ((data.version == 0U) ||
+      (data.inclinometer.online == 0U) ||
+      (data.wind.online == 0U))
+  {
+    s_safetyState = SAFETY_BLOCKED;
+  }
+  else if ((data.inclinometer.x100 > TTS_ALARM_INC_X100) ||
+           (data.inclinometer.x100 < -TTS_ALARM_INC_X100) ||
+           (data.inclinometer.y100 > TTS_ALARM_INC_X100) ||
+           (data.inclinometer.y100 < -TTS_ALARM_INC_X100))
+  {
+    s_safetyState = SAFETY_BLOCKED;
+  }
+  else if ((data.weather.online == 0U) || (data.tts_online == 0U))
+  {
+    s_safetyState = SAFETY_WARNING;
+  }
+  else
+  {
+    s_safetyState = SAFETY_NORMAL;
+  }
+  update_interlock_badge();
+}
+
+static void unlock_timer_cb(lv_timer_t *timer)
+{
+  char countdown[16];
+
+  (void)timer;
+
+  if (s_faceState != FACE_UI_VERIFIED)
+  {
+    stop_unlock_timer();
+    return;
+  }
+
+  if (s_unlockSeconds > 0U)
+  {
+    s_unlockSeconds--;
+  }
+
+#if FACE_UI_DEMO_FLOW
+  lv_snprintf(countdown,
+              sizeof(countdown),
+              "演示 00:%02u",
+              (unsigned)s_unlockSeconds);
+#else
+  lv_snprintf(countdown,
+              sizeof(countdown),
+              "00:%02u",
+              (unsigned)s_unlockSeconds);
+#endif
+  lv_label_set_text(s_unlockCountdown, countdown);
+  lv_arc_set_value(s_progressArc,
+                   (int32_t)(((uint32_t)s_unlockSeconds * 100U) / UNLOCK_SECONDS));
+
+  if (s_unlockSeconds == 0U)
+  {
+    stop_unlock_timer();
+    AppCamera_StopPreview();
+    apply_face_state(FACE_UI_EXPIRED);
+  }
+}
+
+static void start_unlock_session(void)
+{
+  stop_unlock_timer();
+  s_unlockSeconds = UNLOCK_SECONDS;
+  s_unlockTimer = lv_timer_create(unlock_timer_cb, 1000U, NULL);
+}
+
 static void update_flow_steps(uint8_t activeStep, uint32_t activeColor)
 {
   uint8_t i;
@@ -146,11 +425,14 @@ static void update_flow_steps(uint8_t activeStep, uint32_t activeColor)
 
 static void apply_face_state(FaceUiState_t state)
 {
+  stop_unlock_timer();
   s_faceState = state;
 
   if (state == FACE_UI_IDLE)
   {
     lv_obj_set_hidden(s_adViewport, false);
+    lv_obj_set_hidden(s_statusBar, false);
+    lv_obj_set_hidden(s_interlockBadge, true);
     lv_port_disp_set_visible_area(0,
                                   0,
                                   (int32_t)APP_UI_W - 1,
@@ -159,11 +441,18 @@ static void apply_face_state(FaceUiState_t state)
   else
   {
     lv_obj_set_hidden(s_adViewport, true);
+    lv_obj_set_hidden(s_statusBar, true);
+    lv_obj_set_hidden(s_interlockBadge, false);
+    update_interlock_badge();
     lv_port_disp_set_visible_area(0,
-                                  (int32_t)DISPLAY_AD_H,
+                                  (int32_t)DISPLAY_AD_BOTTOM,
                                   (int32_t)APP_UI_W - 1,
                                   (int32_t)APP_UI_H - 1);
   }
+
+  lv_obj_set_hidden(s_lockIcon, true);
+  lv_obj_set_hidden(s_unlockCountdown, true);
+  lv_obj_set_hidden(s_progressValue, false);
 
   if (state == FACE_UI_PHOTO_READY)
   {
@@ -183,11 +472,22 @@ static void apply_face_state(FaceUiState_t state)
   switch (state)
   {
     case FACE_UI_IDLE:
+#if FACE_UI_DEMO_FLOW
+      lv_label_set_text(s_stateTitle, "等待演示启动");
+#else
       lv_label_set_text(s_stateTitle, "等待上机验证");
+#endif
       set_text_color(s_stateTitle, UI_COLOR_TEXT);
       set_progress(0U, UI_COLOR_SAFETY, "0%");
+      lv_obj_set_hidden(s_progressValue, true);
+      set_lock_visual(0U, UI_COLOR_MUTED);
+      lv_obj_set_hidden(s_lockIcon, false);
       update_flow_steps(0U, UI_COLOR_SAFETY);
+#if FACE_UI_DEMO_FLOW
+      set_action_button("开始演示",
+#else
       set_action_button("开始上机",
+#endif
                         UI_COLOR_SAFETY,
                         UI_COLOR_BG,
                         0U);
@@ -198,7 +498,11 @@ static void apply_face_state(FaceUiState_t state)
       set_text_color(s_stateTitle, UI_COLOR_TEXT);
       set_progress(15U, UI_COLOR_SAFETY, "15%");
       update_flow_steps(1U, UI_COLOR_SAFETY);
+#if FACE_UI_DEMO_FLOW
+      set_action_button("演示拍摄",
+#else
       set_action_button("开始拍照",
+#endif
                         UI_COLOR_SAFETY,
                         UI_COLOR_BG,
                         0U);
@@ -209,28 +513,59 @@ static void apply_face_state(FaceUiState_t state)
       set_text_color(s_stateTitle, UI_COLOR_TEXT);
       set_progress(30U, UI_COLOR_SAFETY, "30%");
       update_flow_steps(2U, UI_COLOR_SAFETY);
+#if FACE_UI_DEMO_FLOW
+      set_action_button("演示验证",
+#else
       set_action_button("开始验证",
+#endif
                         UI_COLOR_SAFETY,
                         UI_COLOR_BG,
                         0U);
       break;
 
     case FACE_UI_SCANNING:
+#if FACE_UI_DEMO_FLOW
+      lv_label_set_text(s_stateTitle, "演示比对中");
+#else
       lv_label_set_text(s_stateTitle, "身份比对");
+#endif
       set_text_color(s_stateTitle, UI_COLOR_TEXT);
       update_flow_steps(3U, UI_COLOR_OK);
+#if FACE_UI_DEMO_FLOW
+      set_action_button("演示中",
+#else
       set_action_button("验证中",
+#endif
                         UI_COLOR_SURFACE_2,
                         UI_COLOR_MUTED,
                         1U);
       break;
 
     case FACE_UI_VERIFIED:
-      lv_label_set_text(s_stateTitle, "授权通过");
+#if FACE_UI_DEMO_FLOW
+      lv_label_set_text(s_stateTitle, "演示流程通过");
+#else
+      lv_label_set_text(s_stateTitle, "控制已解锁");
+#endif
       set_text_color(s_stateTitle, UI_COLOR_OK);
       set_progress(100U, UI_COLOR_OK, "100%");
+      lv_obj_set_hidden(s_progressValue, true);
+      set_lock_visual(1U, UI_COLOR_OK);
+      lv_obj_set_hidden(s_lockIcon, false);
+      lv_obj_set_hidden(s_unlockCountdown, false);
+      s_unlockSeconds = UNLOCK_SECONDS;
+#if FACE_UI_DEMO_FLOW
+      lv_label_set_text(s_unlockCountdown, "演示 00:30");
+#else
+      lv_label_set_text(s_unlockCountdown, "00:30");
+#endif
+      start_unlock_session();
       update_flow_steps(3U, UI_COLOR_OK);
-      set_action_button("重新验证",
+#if FACE_UI_DEMO_FLOW
+      set_action_button("结束演示",
+#else
+      set_action_button("结束控制",
+#endif
                         UI_COLOR_SURFACE,
                         UI_COLOR_OK,
                         0U);
@@ -248,9 +583,38 @@ static void apply_face_state(FaceUiState_t state)
                                  lv_color_hex(UI_COLOR_DANGER),
                                  LV_PART_INDICATOR);
       lv_label_set_text(s_progressValue, "未通过");
+      lv_obj_set_hidden(s_progressValue, true);
+      set_lock_visual(0U, UI_COLOR_DANGER);
+      lv_obj_set_hidden(s_lockIcon, false);
       update_flow_steps(1U, UI_COLOR_DANGER);
+#if FACE_UI_DEMO_FLOW
+      set_action_button("重新演示",
+#else
       set_action_button("重新验证",
+#endif
                         UI_COLOR_DANGER,
+                        UI_COLOR_TEXT,
+                        0U);
+      break;
+
+    case FACE_UI_EXPIRED:
+#if FACE_UI_DEMO_FLOW
+      lv_label_set_text(s_stateTitle, "演示结束");
+#else
+      lv_label_set_text(s_stateTitle, "授权已锁定");
+#endif
+      set_text_color(s_stateTitle, UI_COLOR_MUTED);
+      set_progress(0U, UI_COLOR_MUTED, "0%");
+      lv_obj_set_hidden(s_progressValue, true);
+      set_lock_visual(0U, UI_COLOR_MUTED);
+      lv_obj_set_hidden(s_lockIcon, false);
+      update_flow_steps(0U, UI_COLOR_MUTED);
+#if FACE_UI_DEMO_FLOW
+      set_action_button("重新开始",
+#else
+      set_action_button("重新验证",
+#endif
+                        UI_COLOR_SURFACE,
                         UI_COLOR_TEXT,
                         0U);
       break;
@@ -310,6 +674,9 @@ static void face_scan_timer_cb(lv_timer_t *timer)
     s_scanProgress = 100U;
   }
 
+#if FACE_UI_DEMO_FLOW
+  lv_label_set_text(s_stateTitle, "演示比对中");
+#else
   if (s_scanProgress >= 55U)
   {
     lv_label_set_text(s_stateTitle, "上机授权");
@@ -318,6 +685,7 @@ static void face_scan_timer_cb(lv_timer_t *timer)
   {
     lv_label_set_text(s_stateTitle, "身份比对");
   }
+#endif
 
   lv_arc_set_value(s_progressArc, (int32_t)s_scanProgress);
   lv_snprintf(progressText, sizeof(progressText), "%u%%", (unsigned)s_scanProgress);
@@ -336,6 +704,15 @@ static void face_scan_timer_cb(lv_timer_t *timer)
 
 static void start_preview(void)
 {
+  if (safety_can_start() == 0U)
+  {
+    apply_face_state(FACE_UI_REJECTED);
+    lv_label_set_text(s_stateTitle, "安全条件未满足");
+    lv_label_set_text(s_deviceError, "请检查电源，风速和倾角");
+    lv_obj_set_hidden(s_deviceError, false);
+    return;
+  }
+
   if (AppCamera_StartPreview() != 0U)
   {
     apply_face_state(FACE_UI_REJECTED);
@@ -392,13 +769,20 @@ static void action_button_cb(lv_event_t *event)
       start_face_scan();
       break;
 
-    case FACE_UI_VERIFIED:
     case FACE_UI_REJECTED:
+    case FACE_UI_EXPIRED:
       stop_camera_timer();
       AppCamera_StopPreview();
       stop_face_timer();
       apply_face_state(FACE_UI_IDLE);
       lv_obj_set_hidden(s_deviceError, true);
+      break;
+
+    case FACE_UI_VERIFIED:
+      stop_camera_timer();
+      AppCamera_StopPreview();
+      stop_face_timer();
+      apply_face_state(FACE_UI_EXPIRED);
       break;
 
     case FACE_UI_SCANNING:
@@ -424,6 +808,23 @@ static void ui_status_timer_cb(lv_timer_t *timer)
   uint8_t touchReady;
 
   (void)timer;
+
+  update_sensor_ui();
+
+  if ((APP_SAFETY_ALLOW_WITHOUT_HARDWARE == 0U) &&
+      (s_safetyState == SAFETY_BLOCKED) &&
+      (s_faceState != FACE_UI_IDLE) &&
+      (s_faceState != FACE_UI_REJECTED))
+  {
+    stop_camera_timer();
+    stop_face_timer();
+    stop_unlock_timer();
+    AppCamera_StopPreview();
+    apply_face_state(FACE_UI_REJECTED);
+    lv_label_set_text(s_stateTitle, "安全条件未满足");
+    lv_label_set_text(s_deviceError, "请检查电源，风速和倾角");
+    lv_obj_set_hidden(s_deviceError, false);
+  }
 
   AppCamera_GetStats(&cam);
   cameraReady = (cam.ready != 0U) ? 1U : 0U;
@@ -550,7 +951,7 @@ static void app_lvgl_splash_create(void)
                         LV_FLEX_ALIGN_START);
 
   brand = create_label(s_splashRoot,
-                       "身份安全授权",
+                       "人脸流程演示",
                        &app_font_cn_24,
                        UI_COLOR_SAFETY);
   lv_obj_set_style_pad_top(brand, 12, 0);
@@ -620,6 +1021,252 @@ static lv_obj_t *create_flow_line(lv_obj_t *parent,
   lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(line, lv_color_hex(UI_COLOR_MUTED), 0);
   return line;
+}
+
+static void create_lock_icon(lv_obj_t *scr)
+{
+  s_lockIcon = lv_obj_create(scr);
+  lv_obj_set_pos(s_lockIcon, 276, 668);
+  lv_obj_set_size(s_lockIcon, 48, 58);
+  lv_obj_set_style_bg_opa(s_lockIcon, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(s_lockIcon, 0, 0);
+  lv_obj_set_style_pad_all(s_lockIcon, 0, 0);
+  lv_obj_set_clickable(s_lockIcon, false);
+
+  s_lockShackle = lv_obj_create(s_lockIcon);
+  lv_obj_set_pos(s_lockShackle, 13, 2);
+  lv_obj_set_size(s_lockShackle, 26, 24);
+  lv_obj_set_style_radius(s_lockShackle, 13, 0);
+  lv_obj_set_style_border_width(s_lockShackle, 3, 0);
+  lv_obj_set_style_border_color(s_lockShackle,
+                                lv_color_hex(UI_COLOR_MUTED),
+                                0);
+  lv_obj_set_style_bg_opa(s_lockShackle, LV_OPA_TRANSP, 0);
+
+  s_lockBody = lv_obj_create(s_lockIcon);
+  lv_obj_set_pos(s_lockBody, 4, 20);
+  lv_obj_set_size(s_lockBody, 40, 34);
+  lv_obj_set_style_radius(s_lockBody, 6, 0);
+  lv_obj_set_style_border_width(s_lockBody, 0, 0);
+  lv_obj_set_style_bg_opa(s_lockBody, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(s_lockBody, lv_color_hex(UI_COLOR_MUTED), 0);
+
+  s_lockKeyhole = lv_obj_create(s_lockBody);
+  lv_obj_set_pos(s_lockKeyhole, 16, 9);
+  lv_obj_set_size(s_lockKeyhole, 8, 13);
+  lv_obj_set_style_radius(s_lockKeyhole, 4, 0);
+  lv_obj_set_style_border_width(s_lockKeyhole, 0, 0);
+  lv_obj_set_style_bg_opa(s_lockKeyhole, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(s_lockKeyhole, lv_color_hex(UI_COLOR_BG), 0);
+
+  lv_obj_set_hidden(s_lockIcon, true);
+}
+
+static void create_interlock_badge(lv_obj_t *scr)
+{
+  s_interlockBadge = lv_obj_create(scr);
+  lv_obj_set_pos(s_interlockBadge, 24, 556);
+  lv_obj_set_size(s_interlockBadge, 176, 22);
+  lv_obj_set_style_radius(s_interlockBadge, 4, 0);
+  lv_obj_set_style_border_width(s_interlockBadge, 0, 0);
+  lv_obj_set_style_bg_opa(s_interlockBadge, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(s_interlockBadge,
+                            lv_color_hex(UI_COLOR_SURFACE),
+                            0);
+  lv_obj_set_style_pad_all(s_interlockBadge, 0, 0);
+  lv_obj_set_clickable(s_interlockBadge, false);
+
+  s_interlockDot = lv_obj_create(s_interlockBadge);
+  lv_obj_set_pos(s_interlockDot, 8, 7);
+  lv_obj_set_size(s_interlockDot, 8, 8);
+  lv_obj_set_style_radius(s_interlockDot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_border_width(s_interlockDot, 0, 0);
+  lv_obj_set_style_bg_opa(s_interlockDot, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(s_interlockDot, lv_color_hex(UI_COLOR_OK), 0);
+
+  s_interlockLabel = create_label(s_interlockBadge,
+                                  "联锁正常",
+                                  &app_font_cn_14,
+                                  UI_COLOR_OK);
+  lv_obj_set_pos(s_interlockLabel, 22, 0);
+  lv_obj_set_hidden(s_interlockBadge, true);
+}
+
+static void create_sensor_readout(lv_obj_t *scr)
+{
+  lv_obj_t *box = lv_obj_create(scr);
+
+  lv_obj_set_pos(box, 208, 556);
+  lv_obj_set_size(box, 368, 22);
+  lv_obj_set_style_radius(box, 4, 0);
+  lv_obj_set_style_border_width(box, 0, 0);
+  lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(box, lv_color_hex(UI_COLOR_SURFACE), 0);
+  lv_obj_set_style_pad_all(box, 0, 0);
+  lv_obj_set_clickable(box, false);
+
+  s_weatherReadout = create_label(box,
+                                  "T-- H-- W-- X-- Y-- TTS--",
+                                  &lv_font_montserrat_14,
+                                  UI_COLOR_MUTED);
+  lv_obj_set_pos(s_weatherReadout, 7, 0);
+  lv_obj_set_width(s_weatherReadout, 354);
+}
+
+static lv_obj_t *create_status_group(lv_obj_t *parent, int32_t x)
+{
+  lv_obj_t *group = lv_obj_create(parent);
+
+  lv_obj_set_pos(group, x, 0);
+  lv_obj_set_size(group, 120, (int32_t)DISPLAY_STATUS_H);
+  lv_obj_set_style_radius(group, 0, 0);
+  lv_obj_set_style_border_width(group, 0, 0);
+  lv_obj_set_style_bg_opa(group, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_pad_all(group, 0, 0);
+  lv_obj_set_scrollbar_mode(group, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_set_scroll_dir(group, LV_DIR_NONE);
+  lv_obj_set_clickable(group, false);
+  return group;
+}
+
+static void create_signal_status(lv_obj_t *group)
+{
+  const int32_t heights[4] = {6, 10, 14, 18};
+  lv_obj_t *caption;
+  uint8_t i;
+
+  for (i = 0U; i < 4U; i++)
+  {
+    lv_obj_t *bar = lv_obj_create(group);
+
+    lv_obj_set_pos(bar, 38 + ((int32_t)i * 7), 38 - heights[i]);
+    lv_obj_set_size(bar, 4, heights[i]);
+    lv_obj_set_style_radius(bar, 2, 0);
+    lv_obj_set_style_border_width(bar, 0, 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(UI_COLOR_MUTED), 0);
+  }
+
+  caption = create_label(group, "4G", &lv_font_montserrat_14, UI_COLOR_MUTED);
+  lv_obj_set_pos(caption, 66, 14);
+}
+
+static void create_gps_status(lv_obj_t *group)
+{
+  lv_obj_t *icon = create_label(group,
+                                LV_SYMBOL_GPS,
+                                &lv_font_montserrat_20,
+                                UI_COLOR_MUTED);
+
+  lv_obj_set_pos(icon, 0, 8);
+  lv_obj_set_width(icon, 120);
+  lv_obj_set_style_text_align(icon, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+static void create_wind_status(lv_obj_t *group)
+{
+  const int32_t widths[3] = {28, 20, 24};
+  const int32_t xs[3] = {18, 23, 20};
+  uint8_t i;
+
+  for (i = 0U; i < 3U; i++)
+  {
+    lv_obj_t *line = lv_obj_create(group);
+
+    lv_obj_set_pos(line, xs[i], 10 + ((int32_t)i * 9));
+    lv_obj_set_size(line, widths[i], 3);
+    lv_obj_set_style_radius(line, 2, 0);
+    lv_obj_set_style_border_width(line, 0, 0);
+    lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(line, lv_color_hex(UI_COLOR_MUTED), 0);
+  }
+
+  s_windValue = create_label(group,
+                             "--.-",
+                             &lv_font_montserrat_14,
+                             UI_COLOR_MUTED);
+  lv_obj_set_pos(s_windValue, 58, 13);
+  lv_obj_set_width(s_windValue, 52);
+}
+
+static void create_tilt_status(lv_obj_t *group)
+{
+  lv_obj_t *base = lv_obj_create(group);
+  uint8_t i;
+
+  lv_obj_set_pos(base, 18, 34);
+  lv_obj_set_size(base, 30, 2);
+  lv_obj_set_style_radius(base, 0, 0);
+  lv_obj_set_style_border_width(base, 0, 0);
+  lv_obj_set_style_bg_opa(base, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(base, lv_color_hex(UI_COLOR_MUTED), 0);
+
+  for (i = 0U; i < 7U; i++)
+  {
+    lv_obj_t *point = lv_obj_create(group);
+
+    lv_obj_set_pos(point, 20 + ((int32_t)i * 3), 29 - ((int32_t)i * 4));
+    lv_obj_set_size(point, 4, 4);
+    lv_obj_set_style_radius(point, 2, 0);
+    lv_obj_set_style_border_width(point, 0, 0);
+    lv_obj_set_style_bg_opa(point, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(point, lv_color_hex(UI_COLOR_MUTED), 0);
+  }
+
+  s_tiltValue = create_label(group,
+                             "--/--",
+                             &lv_font_montserrat_14,
+                             UI_COLOR_MUTED);
+  lv_obj_set_pos(s_tiltValue, 56, 13);
+  lv_obj_set_width(s_tiltValue, 58);
+}
+
+static void create_power_status(lv_obj_t *group)
+{
+  lv_obj_t *body = lv_obj_create(group);
+  lv_obj_t *terminal = lv_obj_create(group);
+
+  lv_obj_set_pos(body, 42, 11);
+  lv_obj_set_size(body, 36, 22);
+  lv_obj_set_style_radius(body, 3, 0);
+  lv_obj_set_style_border_width(body, 2, 0);
+  lv_obj_set_style_border_color(body, lv_color_hex(UI_COLOR_MUTED), 0);
+  lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
+
+  lv_obj_set_pos(terminal, 79, 18);
+  lv_obj_set_size(terminal, 4, 8);
+  lv_obj_set_style_radius(terminal, 1, 0);
+  lv_obj_set_style_border_width(terminal, 0, 0);
+  lv_obj_set_style_bg_opa(terminal, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(terminal, lv_color_hex(UI_COLOR_MUTED), 0);
+}
+
+static void create_status_bar(lv_obj_t *scr)
+{
+  lv_obj_t *bar;
+  lv_obj_t *divider;
+
+  s_statusBar = lv_obj_create(scr);
+  bar = s_statusBar;
+  lv_obj_set_pos(bar, 0, 0);
+  lv_obj_set_size(bar, (int32_t)APP_UI_W, (int32_t)DISPLAY_STATUS_H);
+  lv_obj_set_style_radius(bar, 0, 0);
+  lv_obj_set_style_border_width(bar, 0, 0);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(UI_COLOR_SURFACE), 0);
+  lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+  lv_obj_set_style_pad_all(bar, 0, 0);
+  lv_obj_set_scrollbar_mode(bar, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_set_scroll_dir(bar, LV_DIR_NONE);
+  lv_obj_set_clickable(bar, false);
+
+  create_signal_status(create_status_group(bar, 0));
+  create_gps_status(create_status_group(bar, 120));
+  create_wind_status(create_status_group(bar, 240));
+  create_tilt_status(create_status_group(bar, 360));
+  create_power_status(create_status_group(bar, 480));
+
+  divider = create_flow_line(bar, 0, (int32_t)DISPLAY_STATUS_H - 1, (int32_t)APP_UI_W);
+  lv_obj_set_style_bg_color(divider, lv_color_hex(UI_COLOR_SURFACE_2), 0);
 }
 
 static void ad_scroll_anim_cb(void *var, int32_t value)
@@ -695,7 +1342,11 @@ static void create_waiting_ad(lv_obj_t *scr)
 
 static void create_flow_steps(lv_obj_t *scr)
 {
+#if FACE_UI_DEMO_FLOW
+  const char *texts[3] = {"演示采集", "演示抓拍", "演示流程"};
+#else
   const char *texts[3] = {"开始上机", "开始拍照", "开始验证"};
+#endif
   const int32_t labelX[3] = {24, 224, 424};
   const int32_t dotX[3] = {99, 295, 491};
   uint8_t i;
@@ -742,17 +1393,20 @@ static void app_lvgl_ui_create(void)
   lv_obj_set_clickable(s_previewArea, false);
 
   create_waiting_ad(scr);
+  create_status_bar(scr);
+  create_interlock_badge(scr);
+  create_sensor_readout(scr);
 
   s_stateTitle = create_label(scr,
                               "等待上机验证",
                               &app_font_cn_24,
                               UI_COLOR_TEXT);
-  lv_obj_set_pos(s_stateTitle, 0, 608);
+  lv_obj_set_pos(s_stateTitle, 0, 584);
   lv_obj_set_width(s_stateTitle, APP_UI_W);
   lv_obj_set_style_text_align(s_stateTitle, LV_TEXT_ALIGN_CENTER, 0);
 
   s_progressArc = lv_arc_create(scr);
-  lv_obj_set_pos(s_progressArc, 220, 644);
+  lv_obj_set_pos(s_progressArc, 220, 624);
   lv_obj_set_size(s_progressArc, 160, 160);
   lv_arc_set_range(s_progressArc, 0, 100);
   lv_arc_set_bg_angles(s_progressArc, 0, 360);
@@ -775,6 +1429,15 @@ static void app_lvgl_ui_create(void)
   s_progressValue = create_label(s_progressArc, "0%", &app_font_cn_24, UI_COLOR_TEXT);
   arcLabel = s_progressValue;
   lv_obj_center(arcLabel);
+
+  create_lock_icon(scr);
+
+  s_unlockCountdown = create_label(s_progressArc,
+                                   "00:30",
+                                   &lv_font_montserrat_14,
+                                   UI_COLOR_OK);
+  lv_obj_align(s_unlockCountdown, LV_ALIGN_CENTER, 0, 38);
+  lv_obj_set_hidden(s_unlockCountdown, true);
 
   create_flow_steps(scr);
 

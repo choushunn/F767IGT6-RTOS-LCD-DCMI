@@ -15,6 +15,12 @@
 #define APP_UART_MAX_MSG_LEN        128
 #define APP_UART_SEND_TIMEOUT       pdMS_TO_TICKS( 100 )
 
+/* RS485/Modbus 传感器与 TTS 任务 */
+#define APP_SENSOR_TASK_PRIORITY    3
+#define APP_SENSOR_TASK_STACK_SIZE  ( 8 * configMINIMAL_STACK_SIZE )
+/* Safety checks block start when required sensor data is missing. */
+#define APP_SAFETY_ALLOW_WITHOUT_HARDWARE 0U
+
 /* LVGL 刷新任务
  * 渲染递归较深，栈给足，否则会触发 configCHECK_FOR_STACK_OVERFLOW 死循环 */
 #define APP_LVGL_TASK_PRIORITY      4
