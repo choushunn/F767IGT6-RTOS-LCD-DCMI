@@ -24,6 +24,10 @@ Docs/lvgl-v9.6.0-lite/
 Docs/实验46 照相机实验/
 Docs/*.zip
 
+# CMake / Ninja 构建输出
+build/
+compile_commands.json
+
 # 编辑器
 .vscode/
 .screenshots/
