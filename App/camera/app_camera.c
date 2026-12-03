@@ -295,11 +295,6 @@ void HAL_DCMI_FrameEventCallback(DCMI_HandleTypeDef *hdcmi)
   }
 }
 
-void DCMI_IRQHandler(void)
-{
-  HAL_DCMI_IRQHandler(&hdcmi);
-}
-
 /* DMA2_Stream1：块完成中断只做"续排下一块 + 帧发布"，不搬运像素 */
 void DMA2_Stream1_IRQHandler(void)
 {
@@ -763,8 +758,7 @@ static void cam_layer_config(uint32_t fbAddr)
 
   (void)HAL_LTDC_ConfigLayer(&hltdc, &cfg, LTDC_LAYER_2);
 
-  /* 层寄存器是影子寄存器：HAL_LTDC_ConfigLayer 不置 LEN，
-   * 必须显式使能图层并触发重载，否则右栏永远是背景色 */
+  /* 初始化阶段会关闭相机图层；首帧发布后在这里显式使能。 */
   __HAL_LTDC_LAYER_ENABLE(&hltdc, LTDC_LAYER_2);
   __HAL_LTDC_VERTICAL_BLANKING_RELOAD_CONFIG(&hltdc);
 }

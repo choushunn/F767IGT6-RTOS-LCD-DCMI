@@ -57,6 +57,8 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define TOUCH_RST_Pin GPIO_PIN_8
+#define TOUCH_RST_GPIO_Port GPIOI
 #define KEY2_Pin GPIO_PIN_13
 #define KEY2_GPIO_Port GPIOC
 #define WK_UP_Pin GPIO_PIN_0
@@ -73,8 +75,14 @@ void Error_Handler(void);
 #define LED1_DS1_GPIO_Port GPIOB
 #define LED0_DS0_Pin GPIO_PIN_1
 #define LED0_DS0_GPIO_Port GPIOB
+#define TOUCH_SCL_Pin GPIO_PIN_6
+#define TOUCH_SCL_GPIO_Port GPIOH
+#define TOUCH_INT_Pin GPIO_PIN_7
+#define TOUCH_INT_GPIO_Port GPIOH
 #define PCF8574_INT_Pin GPIO_PIN_12
 #define PCF8574_INT_GPIO_Port GPIOB
+#define TOUCH_SDA_Pin GPIO_PIN_3
+#define TOUCH_SDA_GPIO_Port GPIOI
 #define OV_RESET_Pin GPIO_PIN_15
 #define OV_RESET_GPIO_Port GPIOA
 #define SCCB_SDA_Pin GPIO_PIN_3

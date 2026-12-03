@@ -35,8 +35,10 @@
 #define LV_USE_LOG            0
 
 /*========================= 字体 =========================*/
+/* 只保留被引用的两款：14 为默认字体，20 用于状态栏数值；
+ * 界面中文文案全部使用项目自带字库 app_font_cn_14/24.c。 */
 #define LV_FONT_MONTSERRAT_14  1
-#define LV_FONT_MONTSERRAT_16  1
+#define LV_FONT_MONTSERRAT_16  0
 #define LV_FONT_MONTSERRAT_20  1
 #define LV_FONT_DEFAULT        &lv_font_montserrat_14
 

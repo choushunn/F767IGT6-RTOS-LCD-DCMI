@@ -94,7 +94,7 @@ Docs/                      移植方案与硬件参考资料
 - **相机采集**：一帧 512×512 拆成 4 块（每块 128 行 = 32768 个 32 位字，NDTR 16 位上限内），DMA 使用 NORMAL 模式、FIFO Full 和内存 INCR4；每个块完成中断只重装 `M0AR/NDTR` 并重新使能 DMA。
 - **相机换帧**：三缓冲 + 在 DMA 块完成中断内写 `CFBAR` 并置 `LTDC_SRCR_VBR`；双缓冲或任务轮询都会撕裂。帧结束中断只做帧计数与帧对齐校验（错位/OVR 时带 1s 冷却重排）。
 - **FreeRTOS 中断桥接**：`Core/Src/stm32f7xx_it.c` 中 SVC→`vPortSVCHandler`、PendSV→`xPortPendSVHandler`、SysTick→`xPortSysTickHandler`，三者缺一任务即无法切换。
-- **DMA2D**：`MX_DMA2D_Init()` 已按 RGB565 配置。零旋转路径继续使用 DMA2D 做 SRAM→SDRAM 区域拷贝；当前 270° 竖屏路径由 CPU 直接旋转写 SDRAM，因为 DMA2D 不支持旋转。LVGL 的 `LV_USE_DRAW_DMA2D` draw unit 仍为 0，避免两套 DMA2D 调度叠加。
+- **DMA2D**：LVGL 的 `LV_USE_DRAW_DMA2D` draw unit 为 0。零旋转显示拷贝路径直接配置 DMA2D RGB565 寄存器；当前 270° 竖屏路径由 CPU 旋转写 SDRAM。
 - **RS485**：USART2 使用 PA2/PA3，9600-8-N-1；PCF8574 P6 控制收发方向。温湿度站号 1、倾角站号 3、风速站号 4、TTS 站号 5，由独立 `SENSOR` 任务串行访问。
 - **TTS 模块访问**：在线状态每 3 秒只读查询；离线时每 30 秒只读探测。启动流程保留模块已保存的音量/语速/音调，不周期性下发配置写操作。
 

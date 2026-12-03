@@ -46,7 +46,6 @@ void MX_LTDC_Init(void)
   hltdc.Init.VSPolarity = LTDC_VSPOLARITY_AL;
   hltdc.Init.DEPolarity = LTDC_DEPOLARITY_AL;
   hltdc.Init.PCPolarity = LTDC_PCPOLARITY_IPC;
-  /* ATK-7016 7 寸 RGB 屏：1024x600，HSW=20/HBP=140/HFP=160，VSW=3/VBP=20/VFP=12 */
   hltdc.Init.HorizontalSync = DISPLAY_HSW - 1U;
   hltdc.Init.VerticalSync = DISPLAY_VSW - 1U;
   hltdc.Init.AccumulatedHBP = DISPLAY_HSW + DISPLAY_HBP - 1U;
@@ -59,15 +58,13 @@ void MX_LTDC_Init(void)
       DISPLAY_HSW + DISPLAY_HBP + DISPLAY_PANEL_W + DISPLAY_HFP - 1U;
   hltdc.Init.TotalHeigh =
       DISPLAY_VSW + DISPLAY_VBP + DISPLAY_PANEL_H + DISPLAY_VFP - 1U;
-  /* 竖屏 UI 图层只覆盖控制区，其余留白和预览占位由 LTDC 背景色填充。 */
-  hltdc.Init.Backcolor.Red = 0x0B;
-  hltdc.Init.Backcolor.Green = 0x0E;
-  hltdc.Init.Backcolor.Blue = 0x11;
+  hltdc.Init.Backcolor.Blue = 0;
+  hltdc.Init.Backcolor.Green = 0;
+  hltdc.Init.Backcolor.Red = 0;
   if (HAL_LTDC_Init(&hltdc) != HAL_OK)
   {
     Error_Handler();
   }
-  /* UI 设计阶段：竖屏内容旋转写入整块原生 1024x600 帧缓冲。 */
   pLayerCfg.WindowX0 = 0;
   pLayerCfg.WindowX1 = DISPLAY_PANEL_W;
   pLayerCfg.WindowY0 = 0;
@@ -87,9 +84,6 @@ void MX_LTDC_Init(void)
   {
     Error_Handler();
   }
-  /* 第二图层：保留相机窗口配置，但 UI 设计阶段不使能。
-   * 混合因子必须为 PAxCA 且 Alpha0=0，窗口外默认色 alpha=0 才能透出图层 0（CA 模式会盖黑左栏）。
-   * 首帧写满前不使能，由 app_camera.c 在首帧完成后打开。 */
   pLayerCfg1.WindowX0 = DISPLAY_CAMERA_X0;
   pLayerCfg1.WindowX1 = DISPLAY_CAMERA_X1;
   pLayerCfg1.WindowY0 = DISPLAY_CAMERA_Y0;
@@ -105,14 +99,16 @@ void MX_LTDC_Init(void)
   pLayerCfg1.Backcolor.Blue = 0;
   pLayerCfg1.Backcolor.Green = 0;
   pLayerCfg1.Backcolor.Red = 0;
-  if (HAL_LTDC_ConfigLayer(&hltdc, &pLayerCfg1, LTDC_LAYER_2) != HAL_OK)
+  if (HAL_LTDC_ConfigLayer(&hltdc, &pLayerCfg1, 1) != HAL_OK)
   {
     Error_Handler();
   }
-  /* HAL_LTDC_ConfigLayer 总会置 LEN，这里清掉并请求重载，避免显示未初始化的帧缓冲 */
+  /* USER CODE BEGIN LTDC_Init 2 */
+
+  /* HAL_LTDC_ConfigLayer() enables the layer. Keep the camera layer off
+   * until AppCamera_PollFrame() has a complete first frame to display. */
   LTDC_Layer2->CR &= ~LTDC_LxCR_LEN;
   __HAL_LTDC_VERTICAL_BLANKING_RELOAD_CONFIG(&hltdc);
-  /* USER CODE BEGIN LTDC_Init 2 */
 
   /* USER CODE END LTDC_Init 2 */
 
@@ -132,10 +128,6 @@ void HAL_LTDC_MspInit(LTDC_HandleTypeDef* ltdcHandle)
   /** Initializes the peripherals clock
   */
     PeriphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_LTDC;
-    /* 像素时钟 51.17MHz：VCO = 25MHz/25*307 = 307MHz，/R(3) = 102.3MHz，/DivR(2) = 51.17MHz。
-     * ATK-7016 面板手册与正点原子 Linux 驱动 ATK7016_mode 给出的像素时钟是
-     * 51.2MHz（1344x635 总时序 → 60Hz）。之前按 45MHz 只有 52.7Hz，面板刷新率
-     * 不符，会出现滚动/闪烁等"显示不完全正确"的现象。 */
     PeriphClkInitStruct.PLLSAI.PLLSAIN = 307;
     PeriphClkInitStruct.PLLSAI.PLLSAIR = 3;
     PeriphClkInitStruct.PLLSAI.PLLSAIQ = 2;
